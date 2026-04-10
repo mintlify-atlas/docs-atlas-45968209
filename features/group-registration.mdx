@@ -1,0 +1,130 @@
+---
+title: "Group event registration for apprentices in SGES"
+description: "How to register as a group in SGES: member validation, automatic group creation in Grupos, and all-or-nothing transactional commit to Inscripciones."
+---
+
+Group registration allows an apprentice to enroll themselves and one or more peers in the same event under a shared group record. The initiating apprentice selects the event, opens `FormRegistroGrupo`, picks the other members, and submits. Every selected apprentice is validated individually before any database write occurs — if any one of them fails, the entire registration is cancelled.
+
+## How groups work
+
+When a group registration completes, SGES creates one row in the `Grupos` table and one row in `Inscripciones` per apprentice, all linked by the same `idGrupo`. This makes it possible to query which apprentices attended an event together.
+
+```sql
+CREATE TABLE Grupos (
+    idGrupo     INT          NOT NULL PRIMARY KEY,
+    nombreGrupo VARCHAR(20)  NOT NULL
+);
+```
+
+Group names are generated automatically as `"Grupo " + nuevoIdGrupo` (for example, `"Grupo 5"`). The `idGrupo` is computed at registration time as `SELECT ISNULL(MAX(idGrupo), 0) + 1 FROM Grupos`.
+
+## Available apprentices
+
+Before `FormRegistroGrupo` displays the list of selectable members, `ConsultarAprendicesDisponibles` filters the apprentice roster to exclude:
+
+- The apprentice initiating the registration (themselves)
+- Any apprentice already enrolled in the selected event
+
+```sql
+SELECT a.idApr, a.nombreApr, a.emailApr
+FROM Aprendiz a
+WHERE a.idApr <> @idAprActual
+  AND NOT EXISTS (
+      SELECT 1
+      FROM Inscripciones i
+      WHERE i.idApr = a.idApr AND i.idEvento = @idEvento
+  )
+```
+
+This prevents adding members who would immediately fail the duplicate enrollment check.
+
+## Group registration flow
+
+<Steps>
+  <Step title="Select an event">
+    In `FormAprendiz`, the apprentice selects an event row in the grid and clicks **Registrarme en Grupo**. The form reads `idEvento` from the selected row using the same three-step fallback used by individual registration (`DataBoundItem` → named column → first cell).
+  </Step>
+  <Step title="Open FormRegistroGrupo">
+    `FormRegistroGrupo` is opened as a dialog, receiving the selected `idEvento` and the current apprentice's `idApr`. Inside the form, `ConsultarAprendicesDisponibles` populates the member selection list with eligible apprentices.
+  </Step>
+  <Step title="Select group members">
+    The apprentice selects one or more peers from the available list. The initiating apprentice is automatically included in the registration — they do not need to add themselves.
+  </Step>
+  <Step title="Submit the group registration">
+    On submit, `RegistrarInscripcionGrupo` is called with the full list of apprentice IDs (including the initiating apprentice) and the event ID.
+  </Step>
+  <Step title="Validate the member list">
+    The method first checks that the list is non-empty. It then calls `Distinct()` on the IDs to remove any accidental duplicates before validation begins.
+
+    ```csharp
+    var idsUnicos = idsAprendices.Distinct().ToList();
+    ```
+  </Step>
+  <Step title="Check each member individually">
+    For every unique apprentice ID, two checks run in sequence:
+
+    1. **Duplicate enrollment** — queries `Inscripciones` for an existing row with the same `idApr` and `idEvento`
+    2. **Schedule conflict** — calls `TieneConflicto` to detect overlapping event time ranges
+
+    If either check fails for any member, a message identifying that apprentice's ID is shown and the method returns `false` immediately. No database writes have occurred at this point.
+
+    <Warning>
+    If any single member fails validation, the entire group registration is cancelled. No partial registrations are saved.
+    </Warning>
+  </Step>
+  <Step title="Create the group record">
+    Once all members pass validation, a SQL transaction is opened. Inside the transaction:
+
+    1. The next `idGrupo` is calculated: `SELECT ISNULL(MAX(idGrupo), 0) + 1 FROM Grupos`
+    2. A single row is inserted into `Grupos` with the computed ID and the auto-generated name
+
+    ```csharp
+    INSERT INTO Grupos (idGrupo, nombreGrupo)
+    VALUES (@idGrupo, @nombreGrupo)
+    -- @nombreGrupo = "Grupo " + nuevoIdGrupo
+    ```
+  </Step>
+  <Step title="Insert one inscription per member">
+    Still inside the same transaction, `RegistrarInscripcionGrupo` iterates over each unique apprentice ID. For each one:
+
+    1. The next `idInscrip` is calculated: `SELECT ISNULL(MAX(idInscrip), 0) + 1 FROM Inscripciones`
+    2. A row is inserted into `Inscripciones` with `fechaInscrip = DateTime.Now.Date`, the chosen `modalidad`, and the shared `idGrupo`
+
+    ```csharp
+    INSERT INTO Inscripciones
+        (idInscrip, fechaInscrip, modalidadInscrip, idApr, idEvento, idGrupo)
+    VALUES
+        (@idInscrip, @fechaInscrip, @modalidad, @idApr, @idEvento, @idGrupo)
+    ```
+  </Step>
+  <Step title="Commit or roll back">
+    After all inserts complete without error, `tran.Commit()` is called. If any insert throws an exception, `tran.Rollback()` is called and the exception is re-thrown — leaving both `Grupos` and `Inscripciones` unchanged.
+  </Step>
+</Steps>
+
+## `RegistrarInscripcionGrupo` method
+
+```csharp
+public bool RegistrarInscripcionGrupo(
+    List<int> idsAprendices,
+    int idEvento,
+    string modalidad = "Presencial")
+```
+
+Returns `true` when the group and all its inscriptions are saved successfully. Returns `false` if the list is empty, if any member is already enrolled, or if any member has a schedule conflict.
+
+## `ConsultarAprendicesDisponibles` method
+
+```csharp
+public DataSet ConsultarAprendicesDisponibles(int idEvento, int idAprActual)
+```
+
+Returns a `DataSet` with a `"Disponibles"` table containing `idApr`, `nombreApr`, and `emailApr` for every apprentice who is neither the current user nor already enrolled in `idEvento`.
+
+## Transaction guarantee
+
+All writes — the `Grupos` insert and every `Inscripciones` insert — execute within a single `SqlTransaction`. Either all succeed together (commit) or none are persisted (rollback). This ensures the database never contains a group record without its corresponding inscriptions, or inscriptions that reference a non-existent group.
+
+<Info>
+The `modalidad` parameter defaults to `"Presencial"` for group registrations, matching the default used by individual registration. If a different delivery mode is needed, it can be passed explicitly when calling `RegistrarInscripcionGrupo`.
+</Info>

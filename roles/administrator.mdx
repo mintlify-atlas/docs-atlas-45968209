@@ -1,0 +1,98 @@
+---
+title: "Administrator role and capabilities in SGES"
+description: "Administrators manage the full event lifecycle in SGES — creating, editing, deleting events, and viewing apprentice registrations."
+---
+
+Administrators are the primary operators of SGES. They have full control over the event catalog and can inspect which apprentices are registered to any event. Every administrator account is stored in the `Usuario` table with `tipoUser = 'Administrador'`.
+
+## Logging in as an administrator
+
+The login form (`FormLogin`) accepts a numeric user ID and a password. The application queries the `Usuario` table using both fields:
+
+```sql
+SELECT idUser, tipoUser
+FROM Usuario
+WHERE idUser = @idUser AND contraseñaUser = @contraseñaUser
+```
+
+If the returned `tipoUser` is `'Administrador'`, the application opens `FormAdmin` and hides the login window. If the credentials do not match any row, the user sees an error message and stays on the login screen.
+
+### Sample administrator accounts
+
+| ID | Name | Email |
+|----|------|-------|
+| 1 | Carlos Ruiz | carlosruiz@gmail.com |
+| 2 | Ana Martínez | anamartines@gmail.com |
+| 3 | Luis Peña | luispeña@gmail.com |
+
+<Note>
+Passwords in the seed data are stored as plain text (e.g., `Admin12*`). In a production deployment, passwords should be hashed before storage.
+</Note>
+
+## Administrator dashboard
+
+After login, `FormAdmin` loads and immediately calls `ConsultarEventos()`, which runs `SELECT * FROM Eventos` and binds the result to a `DataGridView`. The grid displays the following columns:
+
+| Column | Source field |
+|--------|-------------|
+| ID | `idEvento` |
+| Name | `nombreEvento` |
+| Type | `tipoEvento` |
+| Start | `fechaHoraInicio` |
+| End | `fechaHoraFin` |
+
+The grid refreshes automatically after every create, edit, or delete operation by calling `ConsultarEventos()` again.
+
+## What administrators can do
+
+<Steps>
+  <Step title="Create an event">
+    Click **Create event**. The application opens `FormCrearEvento`, passing the administrator's `idUser` so the new event is linked to their account. After the dialog closes, the event list refreshes.
+  </Step>
+  <Step title="Edit an event">
+    Select a row in the grid and click **Edit event**. The application reads the selected row's `idEvento`, `nombreEvento`, `tipoEvento`, `fechaHoraInicio`, and `fechaHoraFin` and opens `FormEditarEvent` pre-populated with those values. After saving, the grid refreshes.
+  </Step>
+  <Step title="Delete an event">
+    Select a row and click **Delete event**. A confirmation dialog appears. If the administrator confirms, `EliminarEvento()` checks for existing inscriptions. When inscriptions are found, a second warning dialog asks for confirmation before deleting them and then the event. After deletion, the grid refreshes.
+
+    <Warning>
+      Deleting an event that has apprentices registered will first delete all matching rows from the `Inscripciones` table, then delete the event. This action cannot be undone.
+    </Warning>
+  </Step>
+  <Step title="View registered apprentices">
+    Select an event row and click **View registered apprentices**. The application calls `ConsultarAprendicesRegistrados(idEvento)`, which joins `Inscripciones` with `Aprendiz` to return each registered apprentice's `idApr`, `nombreApr`, and `emailApr`. The results are shown in `FormAprendicesRegistrados`.
+  </Step>
+  <Step title="Log out">
+    Click **Back**. A confirmation dialog appears. Confirming closes `FormAdmin` and opens a new `FormLogin` window.
+  </Step>
+</Steps>
+
+## Event deletion logic in detail
+
+`EliminarEvento()` in `Consultas.cs` follows this flow:
+
+```csharp
+if (VerificarInscriptos(idEvento) > 0)
+{
+    // Warn that apprentices are enrolled; ask for second confirmation
+    // On confirm: DELETE FROM Inscripciones WHERE idEvento = @idEvento
+    //             DELETE FROM Eventos WHERE idEvento = @idEvento
+}
+else
+{
+    // DELETE FROM Eventos WHERE idEvento = @idEvento
+}
+```
+
+The two DELETE statements run on separate connections; there is no wrapping transaction, so if the second statement fails the inscriptions will already be gone.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Events" icon="calendar" href="/features/events">
+    Learn how events are created, edited, and structured in the database.
+  </Card>
+  <Card title="Inscriptions" icon="user-check" href="/features/inscriptions">
+    Understand how apprentice registrations are stored and validated.
+  </Card>
+</CardGroup>

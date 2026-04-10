@@ -1,0 +1,256 @@
+---
+title: "SGES form reference: all screens and navigation flows"
+description: "Reference for every Windows Forms screen in SGES — purpose, controls, buttons, constructors, and how users navigate between forms."
+---
+
+SGES is a Windows Forms desktop application. Each screen is a `Form` class in the `SGES` namespace. The sections below describe every form, its controls, and how users navigate between them.
+
+## Navigation overview
+
+```
+FormLogin
+ ├─► FormAdmin        (administrator login)
+ │    ├─► FormCrearEvento
+ │    ├─► FormEditarEvent
+ │    └─► FormAprendicesRegistrados
+ └─► FormAprendiz     (apprentice login)
+      └─► FormRegistroGrupo
+
+FormLogin ──► FormRecuperarCuenta ──► FormVerificar
+```
+
+## Forms
+
+### FormLogin
+
+**File:** `Form1.cs` — class `FormLogin`
+
+The application entry point. Displays the login screen where users enter their numeric ID and password.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `txtidusuario` | `TextBox` | Numeric-only user ID field. Non-digit key presses are blocked and trigger a warning. |
+| `txtpasswordusuario` | `TextBox` | Password field. |
+| `button1` (login button) | `Button` | Validates that both fields are non-empty, then calls `Consultas.Iniciar_sesion`. |
+| `btnSalir` | `Button` | Prompts the user to confirm and then calls `Application.Exit()`. |
+| `linkLblCambiarContraseña` | `LinkLabel` | Opens `FormRecuperarCuenta` and hides the login form. |
+
+**Navigation**
+
+- Successful admin login → opens `FormAdmin`, hides `FormLogin`.
+- Successful apprentice login → opens `FormAprendiz`, hides `FormLogin`.
+- Click account-recovery link → opens `FormRecuperarCuenta`, hides `FormLogin`.
+
+---
+
+### FormAdmin
+
+**File:** `FormAdmin.cs` — class `FormAdmin`
+
+The administrator dashboard. Loads all events into a `DataGridView` on form load and refreshes the grid after every create, edit, or delete operation.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `dataGridViewAdmin` | `DataGridView` | Displays all events. Columns bound to: `idEvento`, `nombreEvento`, `tipoEvento`, `fechaHoraInicio`, `fechaHoraFin`. |
+| `btnCrearEvent` | `Button` | Opens `FormCrearEvento` as a dialog; refreshes the grid on return. |
+| `btnEditarEvent` | `Button` | Reads the selected row's values and opens `FormEditarEvent`; refreshes the grid on return. |
+| `btnEliminarEvent` | `Button` | Prompts for confirmation, then calls `Consultas.EliminarEvento`; refreshes the grid. |
+| `btnConsultarAprendicesRegistrados` | `Button` | Opens `FormAprendicesRegistrados` for the selected event. |
+| `btnVolver` | `Button` | Prompts for confirmation, closes `FormAdmin`, and opens a new `FormLogin`. |
+
+**Constructor**
+
+```csharp
+public FormAdmin(int idUser)
+```
+
+Receives the authenticated administrator's `idUser`, which is passed to `FormCrearEvento` when creating events.
+
+---
+
+### FormAprendiz
+
+**File:** `FormAprendiz.cs` — class `FormAprendiz`
+
+The apprentice dashboard. Loads all events into a `DataGridView` on form load. Apprentices can register individually or as a group.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `dataGridViewAprend` | `DataGridView` | Displays all available events (bound to `Eventos` table). |
+| `btnRegistrarme` | `Button` | Validates the selected event, prompts for confirmation, then calls `Consultas.RegistrarInscripcion`. Disabled after a successful registration. |
+| `btnRegistrarmeEnGrupo` | `Button` | Validates the selected event, then opens `FormRegistroGrupo`. |
+| `btnVolver` | `Button` | Prompts for confirmation, closes the form, and opens a new `FormLogin`. |
+
+**Constructor**
+
+```csharp
+public FormAprendiz(int idApr, FormLogin login)
+```
+
+Receives the apprentice's `idApr` (used for all enrollment calls) and a reference to `FormLogin` for future navigation.
+
+---
+
+### FormCrearEvento
+
+**File:** `FormCrearEvento.cs` — class `FormCrearEvento`
+
+A dialog form for creating a new event. Opened from `FormAdmin` via `ShowDialog()`.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `txtidEvento` | `TextBox` | Event ID (numeric only; non-digit key presses are blocked). |
+| `txtNombreEvento` | `TextBox` | Event name. |
+| `cbTipoEvento` | `ComboBox` | Event type dropdown. |
+| `dtpFechaHoraInicio` | `DateTimePicker` | Event start date and time. |
+| `dtpFechaHoraFin` | `DateTimePicker` | Event end date and time. |
+| `btnGuardar` | `Button` | Validates inputs and calls `Consultas.InsertarEvento`, then closes the form. |
+| `btnCancelar` | `Button` | Prompts for confirmation and closes the form without saving. |
+
+**Validations on save**
+
+- All text fields must be non-empty.
+- `dtpFechaHoraFin` must be after `dtpFechaHoraInicio`.
+- `dtpFechaHoraInicio` must not be in the past.
+
+**Constructor**
+
+```csharp
+public FormCrearEvento(int idUser)
+```
+
+Receives the administrator's ID so it can be stored as `idUser` in the `Eventos` table.
+
+---
+
+### FormEditarEvent
+
+**File:** `FormEditarEvent.cs` — class `FormEditarEvent`
+
+A dialog form for editing an existing event. Opened from `FormAdmin` with the selected row's values pre-populated.
+
+**Constructor**
+
+```csharp
+public FormEditarEvent(
+    int idEvent,
+    string nombreEvent,
+    string tipoEvent,
+    DateTime fechaHoraInicio,
+    DateTime fechaHoraFin)
+```
+
+All fields are pre-filled from the selected `DataGridView` row. On save, calls `Consultas.ActualizarEvento`.
+
+---
+
+### FormAprendicesRegistrados
+
+**File:** `FormAprendicesRegistrados.cs` — class `FormAprendicesRegistrados`
+
+A read-only dialog that shows the apprentices enrolled in a selected event. Opened from `FormAdmin` via `ShowDialog()`.
+
+**Constructor**
+
+```csharp
+public FormAprendicesRegistrados(int idEvento)
+```
+
+Receives the event ID and calls `Consultas.ConsultarAprendicesRegistrados` to populate its grid with `idApr`, `nombreApr`, and `emailApr`.
+
+---
+
+### FormRegistroGrupo
+
+**File:** `FormRegistroGrupo.cs` — class `FormRegistroGrupo`
+
+Group-registration dialog. Shows apprentices not yet enrolled in the selected event. The current apprentice is excluded from the list.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `dataGridViewGrupo` | `DataGridView` | Left grid — available apprentices loaded via `ConsultarAprendicesDisponibles`. |
+| `dataGridViewSelec` | `DataGridView` | Right grid — apprentices added to the group so far. |
+| `btnAgregar` | `Button` | Adds the selected available apprentice to the group. Maximum 19 peers (20 total including initiator). |
+| `btnQuitar` | `Button` | Removes the selected apprentice from the group list. |
+| `btnRegGrupo` | `Button` | Submits the group registration. Requires at least 2 peers selected (3 total). |
+| `btnVolver` | `Button` | Closes the form and returns to `FormAprendiz`. |
+
+**Constructors**
+
+```csharp
+public FormRegistroGrupo()                             // parameterless default (idEvento=0, idAprActual=0)
+public FormRegistroGrupo(int idEvento, int idAprActual) // main constructor called from FormAprendiz
+```
+
+The main constructor receives the target event ID and the ID of the apprentice initiating the group. Calls `Consultas.ConsultarAprendicesDisponibles` to populate the available-apprentices list. On submit, calls `Consultas.RegistrarInscripcionGrupo` with the full list (initiator + selected peers).
+
+<Note>
+A minimum of 2 peers must be selected before submitting. The initiating apprentice is automatically added to the final list, giving a minimum group size of 3. The maximum group size is 20 (19 peers + initiator).
+</Note>
+
+---
+
+### FormRecuperarCuenta
+
+**File:** `FormRecuperarCuenta.cs` — class `FormRecuperarCuenta`
+
+First step of the account-recovery flow. The user provides their ID and registered email address for verification.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `txtidusuarioV` | `TextBox` | Numeric-only user ID field. |
+| `txtemailUser` | `TextBox` | Registered email address. |
+| `btnVerificar` | `Button` | Calls `Consultas.VerificarUsuario`; on success opens `FormVerificar` and hides this form. |
+| `btnCancelarR` | `Button` | Prompts for confirmation, shows `FormLogin`, and closes this form. |
+
+**Constructor**
+
+```csharp
+public FormRecuperarCuenta(FormLogin login)
+```
+
+Receives a reference to `FormLogin` so it can be shown again if the user cancels.
+
+---
+
+### FormVerificar
+
+**File:** `FormVerificar.cs` — class `FormVerificar`
+
+Second step of the account-recovery flow. Allows the verified user to set a new password.
+
+**Controls**
+
+| Control | Type | Description |
+|---|---|---|
+| `txtNewPassword` | `TextBox` | New password field. Max 8 characters (matches `contraseñaUser VARCHAR(8)`). |
+| `txtConfimPassword` | `TextBox` | Confirmation field. Must match `txtNewPassword`. |
+| `btnGuardar` | `Button` | Validates length and match, calls `Consultas.ActualizarContraseña`, then opens `FormLogin`. |
+
+**Constructor**
+
+```csharp
+public FormVerificar(int id)
+```
+
+Receives the verified user's ID. On save, calls `Consultas.ActualizarContraseña` with the new password.
+
+---
+
+## See also
+
+- [Consultas class](/reference/consultas) — data-access methods called by these forms
+- [Conexion class](/reference/conexion) — database connection used under the hood
+- [Troubleshooting](/reference/troubleshooting) — form crash and login error solutions

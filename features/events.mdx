@@ -1,0 +1,146 @@
+---
+title: "Create, edit, and delete events in SGES"
+description: "Full event lifecycle in SGES: create events, apply date validation, edit existing records, and delete with cascade warnings for enrolled apprentices."
+---
+
+Events are the central entity in SGES. Administrators create and manage events that apprentices can later register for individually or as a group. Each event has a defined type, a start and end datetime, and is linked to the administrator who created it.
+
+## Event fields
+
+Every event stored in the `Eventos` table contains the following columns:
+
+| Field | Type | Description |
+|---|---|---|
+| `idEvento` | `INT` (PK) | Unique numeric identifier, set manually by the administrator |
+| `nombreEvento` | `VARCHAR(50)` | Descriptive name of the event |
+| `tipoEvento` | `VARCHAR(50)` | Category of the event (see types below) |
+| `diaEvento` | `DATE` | Date-only portion of `fechaHoraInicio`, used for day-level filtering |
+| `fechaHoraInicio` | `DATETIME2(0)` | Full start date and time |
+| `fechaHoraFin` | `DATETIME2(0)` | Full end date and time |
+| `idUser` | `INT` (FK) | ID of the administrator who created the event |
+
+The `diaEvento` column is derived automatically from `fechaHoraInicio` at insert and update time — it is not entered separately by the user.
+
+## Event types
+
+SGES supports the following event categories, selectable from a dropdown (`cbTipoEvento`) in the create and edit forms. The `tipoEvento` field is a free-text `VARCHAR(50)`, so administrators can enter any category name; the values below are those used in the sample data:
+
+- **Educativo** — Workshops, training sessions, and academic activities
+- **Competencia** — Skill competitions and contests
+- **Laboral** — Job fairs, employer visits, and work-related activities
+
+## Database schema
+
+```sql
+CREATE TABLE Eventos (
+    idEvento        INT           NOT NULL PRIMARY KEY,
+    nombreEvento    VARCHAR(50)   NOT NULL,
+    tipoEvento      VARCHAR(50)   NOT NULL,
+    diaEvento       DATE          NOT NULL,
+    fechaHoraInicio DATETIME2(0)  NOT NULL,
+    fechaHoraFin    DATETIME2(0)  NOT NULL,
+    idUser          INT           NOT NULL,
+    CONSTRAINT FK_Eventos_Usuario FOREIGN KEY (idUser) REFERENCES Usuario(idUser),
+    CONSTRAINT CK_Eventos_Fechas  CHECK (fechaHoraFin > fechaHoraInicio)
+);
+```
+
+A `CHECK` constraint at the database level enforces that `fechaHoraFin` is always strictly greater than `fechaHoraInicio`.
+
+## Creating an event
+
+Only administrators can create events, using the `FormCrearEvento` dialog opened from `FormAdmin`.
+
+<Steps>
+  <Step title="Open the create event form">
+    In `FormAdmin`, click **Crear Evento**. This opens `FormCrearEvento` as a dialog, passing the current administrator's `idUser` so it is recorded on save.
+  </Step>
+  <Step title="Fill in all required fields">
+    Enter the event ID, name, type, start datetime, and end datetime. All fields are mandatory — leaving any one blank triggers a validation message before the record is saved.
+
+    The event ID field (`txtidEvento`) only accepts numeric input. Non-numeric keystrokes are rejected at the `KeyPress` event level.
+  </Step>
+  <Step title="Confirm date and time rules">
+    The form enforces two date rules before calling the database:
+
+    - `fechaHoraFin` must be **after** `fechaHoraInicio`
+    - `fechaHoraInicio` cannot be **before today's date**
+
+    Either violation shows a warning dialog and returns without saving.
+  </Step>
+  <Step title="Save the event">
+    On a successful validation pass, `InsertarEvento` is called and the dialog closes. The event list in `FormAdmin` refreshes automatically.
+  </Step>
+</Steps>
+
+### `InsertarEvento` method
+
+```csharp
+public void InsertarEvento(
+    int idEvent,
+    string nombreEvent,
+    string tipoEvent,
+    DateTime fechaHoraInicio,
+    DateTime fechaHoraFin,
+    int idUser)
+```
+
+Internally, `diaEvento` is computed as `fechaHoraInicio.Date` before the `INSERT` is executed.
+
+## Viewing events
+
+All events are loaded at startup in both `FormAdmin` and `FormAprendiz` by calling `ConsultarEventos()`, which returns a `DataSet` containing the full `Eventos` table.
+
+```csharp
+public DataSet ConsultarEventos()
+```
+
+The result is bound directly to a `DataGridView` in each form, with columns mapped to the corresponding `Eventos` fields.
+
+## Editing an event
+
+<Steps>
+  <Step title="Select an event row">
+    In `FormAdmin`, click the row of the event you want to edit, then click **Editar Evento**.
+  </Step>
+  <Step title="Review pre-filled values">
+    `FormEditarEvent` opens with all current values loaded into the form controls. The event ID is displayed as read-only — only the name, type, and datetimes can be changed.
+  </Step>
+  <Step title="Apply and save changes">
+    The same validation rules as creation apply: all fields must be non-empty, `fechaHoraFin` must be after `fechaHoraInicio`, and `fechaHoraInicio` cannot be in the past. On success, `ActualizarEvento` is called and the dialog closes.
+  </Step>
+</Steps>
+
+### `ActualizarEvento` method
+
+```csharp
+public void ActualizarEvento(
+    int idEvento,
+    string nombreEvento,
+    string tipoEvento,
+    DateTime fechaHoraInicio,
+    DateTime fechaHoraFin)
+```
+
+`diaEvento` is recalculated from the new `fechaHoraInicio` on every update.
+
+## Deleting an event
+
+<Warning>
+Deleting an event also permanently removes all `Inscripciones` records linked to it. Enrolled apprentices lose their registration with no option to recover it. A confirmation dialog is shown before any deletion.
+</Warning>
+
+`EliminarEvento` checks for enrolled apprentices before deleting:
+
+```csharp
+public void EliminarEvento(int idEvento)
+```
+
+The deletion flow works as follows:
+
+1. `VerificarInscriptos(idEvento)` counts rows in `Inscripciones` for the event.
+2. If the count is greater than zero, a **Yes/No warning dialog** is shown: *"¡Cuidado!: Hay aprendices inscriptos a este evento. ¿De verdad deseas eliminarlo?"*
+3. If the administrator confirms, all matching rows in `Inscripciones` are deleted first, then the event row is deleted from `Eventos`.
+4. If no apprentices are enrolled, the event is deleted directly without the extra warning.
+
+In `FormAdmin`, a first confirmation dialog (*"¿Estás seguro de que desea eliminar el evento?"*) is shown before `EliminarEvento` is even called, giving the administrator two opportunities to cancel.

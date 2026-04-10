@@ -1,0 +1,188 @@
+---
+title: "Troubleshooting common SGES errors and issues"
+description: "Solutions for the most common errors encountered when running SGES, covering database connection, login, event creation, and enrollment problems."
+---
+
+This page covers the errors and validation messages you are most likely to encounter when setting up or using SGES. Each section describes the cause and the steps to resolve it.
+
+<AccordionGroup>
+
+  <Accordion title='"Cannot open database &quot;SGES&quot; requested by the login"'>
+
+**Cause**
+
+The `SGES` database does not exist on the SQL Server instance specified in the connection string.
+
+**Resolution**
+
+<Steps>
+  <Step title="Locate the schema script">
+    Find `Schema.sql` in the repository under `baseDatos/Schema.sql`.
+  </Step>
+  <Step title="Open SSMS and connect">
+    Open SQL Server Management Studio and connect to the instance named in your connection string (default: `.\SQLEXPRESS01`).
+  </Step>
+  <Step title="Run Schema.sql">
+    Open `Schema.sql` in SSMS and execute it. This creates the `SGES` database and all required tables (`Usuario`, `Aprendiz`, `Eventos`, `Inscripciones`, `Grupos`).
+  </Step>
+  <Step title="Seed initial data">
+    If a `Data.sql` file is provided, run it next to insert sample users and credentials.
+  </Step>
+  <Step title="Restart the application">
+    Rebuild and run SGES again.
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title='"A network-related or instance-specific error occurred while establishing a connection"'>
+
+**Cause**
+
+SQL Server is not running, or the instance name in the connection string does not match any running instance.
+
+**Resolution**
+
+<Steps>
+  <Step title="Check that SQL Server is running">
+    Open **Services** (`services.msc`) and verify that the **SQL Server (SQLEXPRESS01)** service (or whichever instance you are using) has a status of **Running**. Start it if it is stopped.
+  </Step>
+  <Step title="Verify the instance name">
+    Open SQL Server Configuration Manager and note the exact name under **SQL Server Services**. Common values are `SQLEXPRESS`, `SQLEXPRESS01`, or `MSSQLSERVER` (default instance).
+  </Step>
+  <Step title="Update the connection string">
+    Edit `SGES/SGES/Conexion.cs` so `Data Source` matches the running instance name. See [Configuring the connection string](/reference/connection-string) for examples.
+  </Step>
+  <Step title="Rebuild and retest">
+    Rebuild the solution and run the application again.
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title='"Usuario o contraseña incorrectos" (login failed)'>
+
+**Cause**
+
+The ID or password entered on the login screen does not match any row in the `Usuario` or `Aprendiz` table.
+
+**Resolution**
+
+- Verify that `Schema.sql` and `Data.sql` have both been executed so sample data exists.
+- Open SSMS, connect to the `SGES` database, and run:
+
+  ```sql
+  SELECT idUser, tipoUser FROM Usuario;
+  SELECT idApr, tipoUser FROM Aprendiz;
+  ```
+
+  Use one of these IDs and its corresponding password when logging in.
+
+- Passwords in the database are stored as plain text. Make sure you are not accidentally including leading or trailing spaces.
+
+<Note>
+  The `txtidusuario` field in `FormLogin` only accepts numeric characters. If the ID field appears empty after pasting, type the number manually.
+</Note>
+
+  </Accordion>
+
+  <Accordion title='"La hora de fin debe ser posterior a la hora de inicio"'>
+
+**Cause**
+
+In `FormCrearEvento` (or `FormEditarEvent`), the end date/time picker (`dtpFechaHoraFin`) is set to a time that is equal to or earlier than the start date/time picker (`dtpFechaHoraInicio`).
+
+**Resolution**
+
+Set `dtpFechaHoraFin` to a time strictly after `dtpFechaHoraInicio`. The validation is enforced in `FormCrearEvento.btnGuardar_Click`:
+
+```csharp
+else if (dtpFechaHoraFin.Value <= dtpFechaHoraInicio.Value)
+{
+    MessageBox.Show("La hora de fin debe ser posterior a la hora de inicio.",
+        "Validación", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    return;
+}
+```
+
+  </Accordion>
+
+  <Accordion title='"Ya estás inscrito en este evento"'>
+
+**Cause**
+
+The apprentice is attempting to register for an event they are already enrolled in. `Consultas.RegistrarInscripcion` checks for an existing row in `Inscripciones` with the same `idApr` and `idEvento` before inserting.
+
+**Resolution**
+
+Select a different event. To view current enrollments, ask an administrator to open the event in `FormAdmin` and click **Consultar aprendices registrados**.
+
+  </Accordion>
+
+  <Accordion title='"No puedes inscribirte: el evento entra en conflicto con otra inscripción"'>
+
+**Cause**
+
+The apprentice is already enrolled in another event whose time range overlaps with the selected event. `Consultas.TieneConflicto` detects this by querying:
+
+```sql
+NOT (e.fechaHoraFin <= @inicioNuevo OR e.fechaHoraInicio >= @finNuevo)
+```
+
+**Resolution**
+
+Check which events the apprentice is already enrolled in and select an event that does not overlap. An administrator can view all enrollments per event through `FormAprendicesRegistrados`.
+
+  </Accordion>
+
+  <Accordion title='"El aprendiz con ID X ya está inscrito en este evento" (group registration)'>
+
+**Cause**
+
+During group registration in `FormRegistroGrupo`, at least one member of the selected group is already enrolled in the target event. `Consultas.RegistrarInscripcionGrupo` validates every member before inserting any enrollment, and stops at the first failure.
+
+**Resolution**
+
+Remove the already-enrolled apprentice from the group selection. The message includes the specific `idApr` that caused the failure.
+
+<Note>
+  If multiple members are already enrolled, only the first conflicting ID is reported. Remove that member and try again to discover any additional conflicts.
+</Note>
+
+  </Accordion>
+
+  <Accordion title="Form crashes on load (NullReferenceException or similar)">
+
+**Cause**
+
+This is almost always caused by a failed database connection. When `Conexion.Conectar()` catches a connection exception, it shows a `MessageBox` but still returns the uninitialised (null) `SqlConnection`. Any subsequent operation on that null connection throws a `NullReferenceException`.
+
+**Resolution**
+
+<Steps>
+  <Step title="Read the MessageBox">
+    The first error shown before the crash is the actual connection error (e.g., instance not found or database does not exist). Use that message to diagnose the root cause.
+  </Step>
+  <Step title="Verify the connection string">
+    Open `SGES/SGES/Conexion.cs` and confirm that `Data Source`, `Initial Catalog`, and the authentication settings are correct for your environment. See [Configuring the connection string](/reference/connection-string).
+  </Step>
+  <Step title="Confirm SQL Server is running">
+    Check **Services** (`services.msc`) and ensure the correct SQL Server instance is started.
+  </Step>
+  <Step title="Confirm the database exists">
+    Run `Schema.sql` in SSMS if the `SGES` database has not been created yet.
+  </Step>
+  <Step title="Rebuild and retest">
+    After fixing the connection, rebuild the solution in Visual Studio and run the application again.
+  </Step>
+</Steps>
+
+  </Accordion>
+
+</AccordionGroup>
+
+## See also
+
+- [Conexion class](/reference/conexion) — how the connection is opened and where errors originate
+- [Configuring the connection string](/reference/connection-string) — all connection string formats and how to change them
+- [Consultas class](/reference/consultas) — enrollment validation messages and their source

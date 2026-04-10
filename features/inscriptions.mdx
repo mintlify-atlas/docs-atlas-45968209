@@ -1,0 +1,122 @@
+---
+title: "Individual event registration for apprentices"
+description: "How apprentices register for a single SGES event: duplicate enrollment checks, schedule conflict detection, and transactional insert into Inscripciones."
+---
+
+Apprentices can register themselves for any listed event directly from `FormAprendiz`. The individual registration flow performs two validation checks before writing to the database: it ensures the apprentice is not already enrolled in the chosen event, and it verifies that the event's time window does not overlap with any other event the apprentice is already registered for.
+
+## Registration fields
+
+Each registration record in the `Inscripciones` table contains the following columns:
+
+| Field | Type | Description |
+|---|---|---|
+| `idInscrip` | `INT` (PK) | Auto-incremented ID, calculated as `MAX(idInscrip) + 1` |
+| `fechaInscrip` | `DATE` | Date the registration was created (`DateTime.Now.Date`) |
+| `modalidadInscrip` | `VARCHAR(10)` | Delivery mode, defaults to `"Presencial"` |
+| `idApr` | `INT` (FK) | ID of the apprentice registering |
+| `idEvento` | `INT` (FK) | ID of the event being registered for |
+| `idGrupo` | `INT` (FK, nullable) | Group ID; `NULL` for individual registrations |
+
+For individual registrations, `idGrupo` is stored as `NULL` in the database.
+
+## Database schema
+
+```sql
+CREATE TABLE Inscripciones (
+    idInscrip        INT          NOT NULL PRIMARY KEY,
+    fechaInscrip     DATE         NOT NULL,
+    modalidadInscrip VARCHAR(10)  NOT NULL,
+    idApr            INT          NOT NULL,
+    idEvento         INT          NOT NULL,
+    idGrupo          INT          NOT NULL,
+    FOREIGN KEY (idApr)    REFERENCES Aprendiz(idApr),
+    FOREIGN KEY (idEvento) REFERENCES Eventos(idEvento),
+    FOREIGN KEY (idGrupo)  REFERENCES Grupos(idGrupo)
+);
+```
+
+<Note>
+`Schema.sql` originally defines `idGrupo` as `NOT NULL`, but `Data.sql` immediately alters the column to allow `NULL`. After running both scripts, individual registrations correctly store `idGrupo` as `NULL` using `DBNull.Value` in the SQL parameter.
+</Note>
+
+## Registration flow
+
+<Steps>
+  <Step title="Select an event">
+    In `FormAprendiz`, the apprentice selects a row in the event grid. The form reads the `idEvento` value from the selected row using `DataBoundItem` first, then falls back to the named column, and finally to the first cell if neither is available.
+  </Step>
+  <Step title="Confirm the registration">
+    A Yes/No confirmation dialog asks *"¿Deseas registrarte en el evento seleccionado?"*. If the apprentice selects No, the process stops and nothing is written to the database.
+  </Step>
+  <Step title="Check for duplicate enrollment">
+    `RegistrarInscripcion` queries `Inscripciones` for any existing row where both `idApr` and `idEvento` match. If a match is found, registration is rejected with the message *"Ya estás inscrito en este evento."* and the method returns `false`.
+
+    ```csharp
+    SELECT COUNT(1)
+    FROM Inscripciones
+    WHERE idApr = @idApr AND idEvento = @idEvento
+    ```
+  </Step>
+  <Step title="Check for schedule conflicts">
+    `TieneConflicto` fetches the start and end datetimes of the target event, then counts how many of the apprentice's existing enrollments overlap with that window.
+
+    Two events overlap when neither ends before the other starts:
+
+    ```sql
+    SELECT COUNT(1)
+    FROM Inscripciones i
+    JOIN Eventos e ON i.idEvento = e.idEvento
+    WHERE i.idApr = @idApr
+      AND e.idEvento <> @idEvento
+      AND NOT (e.fechaHoraFin <= @inicioNuevo OR e.fechaHoraInicio >= @finNuevo)
+    ```
+
+    If the count is greater than zero, registration is rejected with the message *"No puedes inscribirte: el evento entra en conflicto con otra inscripción."*
+  </Step>
+  <Step title="Insert the registration in a transaction">
+    If both validations pass, `RegistrarInscripcion` opens a connection, begins a SQL transaction, and executes two commands:
+
+    1. `SELECT ISNULL(MAX(idInscrip), 0) + 1` to calculate the next ID
+    2. `INSERT INTO Inscripciones` with all field values
+
+    On success the transaction is committed. If the insert fails for any reason, the transaction is rolled back and the exception is re-thrown.
+  </Step>
+  <Step title="Disable the register button">
+    After a successful registration (`RegistrarInscripcion` returns `true`), the **Registrarme** button is disabled (`btnRegistrarme.Enabled = false`) to prevent double-submissions within the same session.
+  </Step>
+</Steps>
+
+## `RegistrarInscripcion` method
+
+```csharp
+public bool RegistrarInscripcion(
+    int idApr,
+    int idEvento,
+    string modalidad = "Presencial",
+    int? idGrupo = null)
+```
+
+Returns `true` when the registration is saved successfully, or `false` if a duplicate enrollment or schedule conflict is detected.
+
+## `TieneConflicto` method
+
+```csharp
+public bool TieneConflicto(int idApr, int idEvento)
+```
+
+Returns `true` if the apprentice has any existing enrollment whose event time range overlaps with `idEvento`. On any database error the method returns `true` as a safe default, blocking the registration.
+
+## Conflict detection logic
+
+Two time ranges `[A_start, A_end)` and `[B_start, B_end)` overlap unless one ends at or before the other begins. SGES expresses this as:
+
+```sql
+NOT (e.fechaHoraFin <= @inicioNuevo OR e.fechaHoraInicio >= @finNuevo)
+```
+
+Any existing event that satisfies this condition causes the registration to be blocked.
+
+<Tip>
+The conflict check is shared between individual and group registration. Both flows call `TieneConflicto` with the same logic, so the same time-overlap rule applies consistently.
+</Tip>

@@ -1,0 +1,682 @@
+---
+title: "Consultas class: all database query methods"
+description: "Complete reference for every method in the Consultas data-access class, covering authentication, events, enrollments, and group registration."
+---
+
+The `Consultas` class is the single data-access layer for SGES. It holds a private `Conexion` instance and exposes methods for authentication, event management, and apprentice enrollment. All methods open a connection through `cn.Conectar()` and release it in a `finally` block.
+
+```csharp
+namespace SGES
+{
+    internal class Consultas
+    {
+        private readonly Conexion cn = new Conexion();
+        private Boolean Estado_conexion = false;
+
+        // ... methods below
+    }
+}
+```
+
+## Method reference
+
+<AccordionGroup>
+
+  <Accordion title="Iniciar_sesion — authenticate a user and open their dashboard">
+
+**Signature**
+
+```csharp
+public bool Iniciar_sesion(int idUser, string contraseñaUser, FormLogin login)
+```
+
+**Description**
+
+Authenticates a user by checking the `Usuario` table first (for administrators) and the `Aprendiz` table second (for apprentices). On success it opens the corresponding dashboard form, hides the login form, and returns `true`. Returns `false` if credentials are not found in either table or if an exception is thrown.
+
+**Parameters**
+
+<ParamField path="idUser" type="int" required>
+  Numeric user identifier entered on the login screen.
+</ParamField>
+
+<ParamField path="contraseñaUser" type="string" required>
+  Plain-text password entered on the login screen.
+</ParamField>
+
+<ParamField path="login" type="FormLogin" required>
+  Reference to the active login form, used to call `login.Hide()` after a successful login.
+</ParamField>
+
+**Return value**
+
+`true` if the user was found and authenticated; `false` otherwise.
+
+**Behaviour**
+
+1. Queries `Usuario` with `idUser` and `contraseñaUser`.
+2. If a row is found and `tipoUser == "Administrador"`, opens `FormAdmin(idUser)`, hides the login form, and returns `true`.
+3. Queries `Aprendiz` with the same credentials.
+4. If a row is found and `tipoUser == "Aprendiz"`, opens `FormAprendiz(idApr, login)`, hides the login form, and returns `true`.
+5. If neither table matches, shows "Usuario o contraseña incorrectos" and returns `false`.
+
+```csharp
+public Boolean Iniciar_sesion(int idUser, string contraseñaUser, FormLogin login)
+{
+    DataSet ds = new DataSet();
+    try
+    {
+        ds.Tables.Clear();
+
+        // Check Usuario (admin)
+        using (SqlCommand query = new SqlCommand(
+            "SELECT idUser, tipoUser FROM Usuario WHERE idUser=@idUser AND contraseñaUser=@contraseñaUser",
+            cn.Conectar()))
+        {
+            query.Parameters.AddWithValue("@idUser", idUser);
+            query.Parameters.AddWithValue("@contraseñaUser", contraseñaUser);
+            using (SqlDataAdapter da = new SqlDataAdapter(query))
+                da.Fill(ds, "Usuario");
+        }
+
+        if (ds.Tables["Usuario"].Rows.Count > 0)
+        {
+            string tipo = ds.Tables["Usuario"].Rows[0]["tipoUser"].ToString().Trim();
+            if (tipo == "Administrador")
+            {
+                FormAdmin frm = new FormAdmin(idUser);
+                frm.Show();
+                login.Hide();
+                return true;
+            }
+        }
+
+        // Check Aprendiz
+        ds.Tables.Clear();
+        using (SqlCommand query2 = new SqlCommand(
+            "SELECT idApr, tipoUser FROM Aprendiz WHERE idApr=@idUser AND contraseñaUser=@contraseñaUser",
+            cn.Conectar()))
+        {
+            query2.Parameters.AddWithValue("@idUser", idUser);
+            query2.Parameters.AddWithValue("@contraseñaUser", contraseñaUser);
+            using (SqlDataAdapter da2 = new SqlDataAdapter(query2))
+                da2.Fill(ds, "Aprendiz");
+        }
+
+        if (ds.Tables["Aprendiz"].Rows.Count > 0)
+        {
+            string tipo = ds.Tables["Aprendiz"].Rows[0]["tipoUser"].ToString().Trim();
+            if (tipo == "Aprendiz")
+            {
+                int idApr = Convert.ToInt32(ds.Tables["Aprendiz"].Rows[0]["idApr"]);
+                FormAprendiz frm = new FormAprendiz(idApr, login);
+                frm.Show();
+                login.Hide();
+                return true;
+            }
+        }
+
+        MessageBox.Show("Usuario o contraseña incorrectos");
+    }
+    catch (Exception ex) { MessageBox.Show(ex.Message); }
+    finally { cn.Desconectar(); }
+
+    return Estado_conexion;
+}
+```
+
+  </Accordion>
+
+  <Accordion title="ActualizarContraseña — update a user's password">
+
+**Signature**
+
+```csharp
+public void ActualizarContraseña(int idUser, string newPassword)
+```
+
+**Description**
+
+Updates `contraseñaUser` for the given `idUser`. It tries the `Usuario` table first; if no rows are updated there it falls back to the `Aprendiz` table. Shows a confirmation message on success or "No se encontró el usuario" if neither table contains the ID.
+
+**Parameters**
+
+<ParamField path="idUser" type="int" required>
+  Numeric ID of the user whose password should be changed.
+</ParamField>
+
+<ParamField path="newPassword" type="string" required>
+  The new plain-text password to store.
+</ParamField>
+
+**Return value**
+
+`void` — result is communicated via `MessageBox`.
+
+```csharp
+public void ActualizarContraseña(int idUser, string newPassword)
+{
+    try
+    {
+        using (SqlConnection con = cn.Conectar())
+        {
+            string query1 = "UPDATE Usuario SET contraseñaUser = @newPassword WHERE idUser = @idUser";
+            using (SqlCommand cmd1 = new SqlCommand(query1, con))
+            {
+                cmd1.Parameters.Add("@idUser", SqlDbType.Int).Value = idUser;
+                cmd1.Parameters.Add("@newPassword", SqlDbType.VarChar).Value = newPassword;
+                if (cmd1.ExecuteNonQuery() > 0) { MessageBox.Show("Contraseña actualizada correctamente"); return; }
+            }
+
+            string query2 = "UPDATE Aprendiz SET contraseñaUser = @newPassword WHERE idApr = @idUser";
+            using (SqlCommand cmd2 = new SqlCommand(query2, con))
+            {
+                cmd2.Parameters.Add("@idApr", SqlDbType.Int).Value = idUser;
+                cmd2.Parameters.Add("@pass", SqlDbType.VarChar).Value = newPassword;
+                if (cmd2.ExecuteNonQuery() > 0) { MessageBox.Show("Contraseña actualizada correctamente"); return; }
+            }
+
+            MessageBox.Show("No se encontró el usuario");
+        }
+    }
+    catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
+    finally { cn.Desconectar(); }
+}
+```
+
+  </Accordion>
+
+  <Accordion title="VerificarUsuario — check if a user/email pair exists (account recovery)">
+
+**Signature**
+
+```csharp
+public bool VerificarUsuario(int idUser, string emailUser)
+```
+
+**Description**
+
+Used in the account-recovery flow. Returns `true` if the combination of `idUser` and `emailUser` is found in either the `Usuario` or `Aprendiz` table.
+
+**Parameters**
+
+<ParamField path="idUser" type="int" required>
+  Numeric user ID entered on the account-recovery form.
+</ParamField>
+
+<ParamField path="emailUser" type="string" required>
+  Email address entered on the account-recovery form.
+</ParamField>
+
+**Return value**
+
+`true` if the pair is found in `Usuario` (`emailUser`) or `Aprendiz` (`emailApr`); `false` otherwise.
+
+```csharp
+public bool VerificarUsuario(int idUser, string emailUser)
+{
+    try
+    {
+        using (SqlConnection con = cn.Conectar())
+        {
+            // Check Usuario
+            string query1 = "SELECT 1 FROM Usuario WHERE idUser=@idUser AND emailUser=@emailUser";
+            using (SqlCommand cmd = new SqlCommand(query1, con))
+            {
+                cmd.Parameters.Add("@idUser", SqlDbType.Int).Value = idUser;
+                cmd.Parameters.Add("@emailUser", SqlDbType.VarChar).Value = emailUser;
+                using (SqlDataReader reader = cmd.ExecuteReader())
+                    if (reader.Read()) return true;
+            }
+
+            // Check Aprendiz
+            string query2 = "SELECT 1 FROM Aprendiz WHERE idApr=@id AND emailApr=@emailUser";
+            using (SqlCommand cmd2 = new SqlCommand(query2, con))
+            {
+                cmd2.Parameters.Add("@id", SqlDbType.Int).Value = idUser;
+                cmd2.Parameters.Add("@emailUser", SqlDbType.VarChar).Value = emailUser;
+                using (SqlDataReader reader2 = cmd2.ExecuteReader())
+                    if (reader2.Read()) return true;
+            }
+        }
+    }
+    catch (Exception ex) { MessageBox.Show(ex.Message); }
+    finally { cn.Desconectar(); }
+
+    return false;
+}
+```
+
+  </Accordion>
+
+  <Accordion title="ConsultarEventos — retrieve all events">
+
+**Signature**
+
+```csharp
+public DataSet ConsultarEventos()
+```
+
+**Description**
+
+Executes `SELECT * FROM Eventos` and returns the result in a `DataSet`. The table inside the `DataSet` is named `"Eventos"`. Used by `FormAdmin` and `FormAprendiz` to populate their `DataGridView` controls on load and after mutations.
+
+**Return value**
+
+`DataSet` with a table named `"Eventos"`. Returns an empty `DataSet` if the query fails.
+
+```csharp
+public DataSet ConsultarEventos()
+{
+    DataSet ds = new DataSet();
+    try
+    {
+        using (SqlCommand consulta = new SqlCommand("SELECT * FROM Eventos", cn.Conectar()))
+        using (SqlDataAdapter da = new SqlDataAdapter(consulta))
+            da.Fill(ds, "Eventos");
+    }
+    catch (Exception ex) { MessageBox.Show(ex.Message); }
+    finally { cn.Desconectar(); }
+    return ds;
+}
+```
+
+  </Accordion>
+
+  <Accordion title="InsertarEvento — create a new event">
+
+**Signature**
+
+```csharp
+public void InsertarEvento(
+    int idEvent,
+    string nombreEvent,
+    string tipoEvent,
+    DateTime fechaHoraInicio,
+    DateTime fechaHoraFin,
+    int idUser)
+```
+
+**Description**
+
+Inserts a row into the `Eventos` table. The `diaEvento` column is derived from `fechaHoraInicio.Date` (date-only portion) for compatibility with day-based filtering in the grid.
+
+**Parameters**
+
+<ParamField path="idEvent" type="int" required>
+  Primary key for the new event. Must be unique in the `Eventos` table.
+</ParamField>
+
+<ParamField path="nombreEvent" type="string" required>
+  Display name of the event (max 50 characters).
+</ParamField>
+
+<ParamField path="tipoEvent" type="string" required>
+  Event type, selected from the `cbTipoEvento` dropdown (max 50 characters).
+</ParamField>
+
+<ParamField path="fechaHoraInicio" type="DateTime" required>
+  Start date and time. Also used to derive `diaEvento` via `.Date`.
+</ParamField>
+
+<ParamField path="fechaHoraFin" type="DateTime" required>
+  End date and time. Must be after `fechaHoraInicio` (validated in `FormCrearEvento`).
+</ParamField>
+
+<ParamField path="idUser" type="int" required>
+  ID of the administrator who created the event.
+</ParamField>
+
+**Return value**
+
+`void` — shows "Evento creado con éxito." on success.
+
+  </Accordion>
+
+  <Accordion title="ActualizarEvento — edit an existing event">
+
+**Signature**
+
+```csharp
+public void ActualizarEvento(
+    int idEvento,
+    string nombreEvento,
+    string tipoEvento,
+    DateTime fechaHoraInicio,
+    DateTime fechaHoraFin)
+```
+
+**Description**
+
+Updates `nombreEvento`, `tipoEvento`, `diaEvento`, `fechaHoraInicio`, and `fechaHoraFin` for the event with the given `idEvento`. `diaEvento` is re-derived from `fechaHoraInicio.Date`.
+
+**Parameters**
+
+<ParamField path="idEvento" type="int" required>
+  Primary key of the event to update.
+</ParamField>
+
+<ParamField path="nombreEvento" type="string" required>
+  New event name.
+</ParamField>
+
+<ParamField path="tipoEvento" type="string" required>
+  New event type.
+</ParamField>
+
+<ParamField path="fechaHoraInicio" type="DateTime" required>
+  New start date and time.
+</ParamField>
+
+<ParamField path="fechaHoraFin" type="DateTime" required>
+  New end date and time.
+</ParamField>
+
+**Return value**
+
+`void` — shows "Evento actualizado con éxito." on success.
+
+  </Accordion>
+
+  <Accordion title="ConsultarAprendicesRegistrados — list enrolled apprentices for an event">
+
+**Signature**
+
+```csharp
+public DataSet ConsultarAprendicesRegistrados(int idEvento)
+```
+
+**Description**
+
+Returns the apprentices enrolled in a specific event by joining `Inscripciones` with `Aprendiz`. The result table inside the `DataSet` is named `"Aprendices"` and contains `idApr`, `nombreApr`, and `emailApr`.
+
+**Parameters**
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event whose enrolled apprentices should be retrieved.
+</ParamField>
+
+**Return value**
+
+`DataSet` with a table named `"Aprendices"`. Returns an empty `DataSet` on error.
+
+```csharp
+string query =
+    "SELECT a.idApr, a.nombreApr, a.emailApr " +
+    "FROM Inscripciones i " +
+    "JOIN Aprendiz a ON i.idApr = a.idApr " +
+    "WHERE i.idEvento = @idEvento";
+```
+
+  </Accordion>
+
+  <Accordion title="EliminarEvento — delete an event and its enrollments">
+
+**Signature**
+
+```csharp
+public void EliminarEvento(int idEvento)
+```
+
+**Description**
+
+Deletes an event. Before deleting, it calls `VerificarInscriptos` to check for existing enrollments. If any exist, the user is prompted to confirm. On confirmation (or if no enrollments exist), the method deletes all rows from `Inscripciones` for the event first, then deletes the event row from `Eventos`.
+
+**Parameters**
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event to delete.
+</ParamField>
+
+**Return value**
+
+`void`.
+
+<Warning>
+  Deleting an event that has enrolled apprentices will also delete all corresponding `Inscripciones` rows. This action cannot be undone from the application UI.
+</Warning>
+
+```csharp
+public void EliminarEvento(int idEvento)
+{
+    if (VerificarInscriptos(idEvento) > 0)
+    {
+        DialogResult result = MessageBox.Show(
+            "¡Cuidado!: Hay aprendices inscriptos a este evento. ¿De verdad deseas eliminarlo?",
+            "SGDF", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+        if (result == DialogResult.Yes)
+        {
+            // Delete enrollments first (foreign key constraint)
+            using (SqlCommand c1 = new SqlCommand(
+                "DELETE FROM Inscripciones WHERE idEvento = @idEvento", cn.Conectar()))
+            {
+                c1.Parameters.AddWithValue("@idEvento", idEvento);
+                c1.ExecuteNonQuery();
+            }
+
+            // Then delete the event
+            using (SqlCommand c2 = new SqlCommand(
+                "DELETE FROM Eventos WHERE idEvento = @idEvento", cn.Conectar()))
+            {
+                c2.Parameters.AddWithValue("@idEvento", idEvento);
+                c2.ExecuteNonQuery();
+            }
+            MessageBox.Show("¡Evento eliminado con éxito!");
+        }
+    }
+    else
+    {
+        using (SqlCommand c = new SqlCommand(
+            "DELETE FROM Eventos WHERE idEvento = @idEvento", cn.Conectar()))
+        {
+            c.Parameters.AddWithValue("@idEvento", idEvento);
+            c.ExecuteNonQuery();
+        }
+        MessageBox.Show("¡Evento eliminado con éxito!");
+    }
+}
+```
+
+  </Accordion>
+
+  <Accordion title="TieneConflicto — detect schedule overlaps for an apprentice">
+
+**Signature**
+
+```csharp
+public bool TieneConflicto(int idApr, int idEvento)
+```
+
+**Description**
+
+Determines whether registering apprentice `idApr` in event `idEvento` would conflict with any of their existing enrollments. First retrieves the target event's `fechaHoraInicio` and `fechaHoraFin`, then counts existing enrollments whose time range overlaps using the standard non-overlap negation:
+
+```sql
+NOT (fechaHoraFin <= @inicioNuevo OR fechaHoraInicio >= @finNuevo)
+```
+
+Returns `true` on error (fail-safe: treats unknown state as conflicting).
+
+**Parameters**
+
+<ParamField path="idApr" type="int" required>
+  ID of the apprentice to check.
+</ParamField>
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event the apprentice wants to join.
+</ParamField>
+
+**Return value**
+
+`true` if a schedule conflict exists or an error occurred; `false` if no conflict is detected.
+
+```csharp
+string sql =
+    "SELECT COUNT(1) FROM Inscripciones i " +
+    "JOIN Eventos e ON i.idEvento = e.idEvento " +
+    "WHERE i.idApr = @idApr AND e.idEvento <> @idEvento " +
+    "AND NOT (e.fechaHoraFin <= @inicioNuevo OR e.fechaHoraInicio >= @finNuevo)";
+```
+
+  </Accordion>
+
+  <Accordion title="RegistrarInscripcion — enroll a single apprentice in an event">
+
+**Signature**
+
+```csharp
+public bool RegistrarInscripcion(
+    int idApr,
+    int idEvento,
+    string modalidad = "Presencial",
+    int? idGrupo = null)
+```
+
+**Description**
+
+Validates and inserts a single enrollment row. Runs three checks before inserting:
+
+1. Duplicate check — returns `false` with "Ya estás inscrito en este evento." if the apprentice is already enrolled.
+2. Conflict check via `TieneConflicto` — returns `false` with "No puedes inscribirte: el evento entra en conflicto con otra inscripción." if there is a schedule overlap.
+3. Inserts within a `SqlTransaction`. The `idInscrip` is generated as `MAX(idInscrip) + 1`. The transaction is rolled back on any error.
+
+**Parameters**
+
+<ParamField path="idApr" type="int" required>
+  ID of the apprentice to enroll.
+</ParamField>
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event to enroll the apprentice in.
+</ParamField>
+
+<ParamField path="modalidad" type="string">
+  Enrollment modality. Defaults to `"Presencial"`.
+</ParamField>
+
+<ParamField path="idGrupo" type="int?">
+  Optional group ID. Stored as `NULL` in the database when not provided (individual enrollment).
+</ParamField>
+
+**Return value**
+
+`true` on successful insertion; `false` if validation fails or an error occurs.
+
+  </Accordion>
+
+  <Accordion title="RegistrarInscripcionGrupo — enroll multiple apprentices as a group">
+
+**Signature**
+
+```csharp
+public bool RegistrarInscripcionGrupo(
+    List<int> idsAprendices,
+    int idEvento,
+    string modalidad = "Presencial")
+```
+
+**Description**
+
+Validates and inserts group enrollments. The list is deduplicated via `Distinct()` before validation. Each apprentice is checked for duplicates and schedule conflicts individually. If all pass, one `Grupos` row is created (with auto-generated `idGrupo` and name `"Grupo N"`), then one `Inscripciones` row per apprentice is inserted, all within a single `SqlTransaction`.
+
+**Parameters**
+
+<ParamField path="idsAprendices" type="List<int>" required>
+  List of apprentice IDs to enroll. Duplicates are silently removed.
+</ParamField>
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event to enroll the group in.
+</ParamField>
+
+<ParamField path="modalidad" type="string">
+  Enrollment modality for all members. Defaults to `"Presencial"`.
+</ParamField>
+
+**Return value**
+
+`true` if all enrollments were inserted successfully; `false` if any validation fails or the list is empty.
+
+<Note>
+  If any single member fails validation (duplicate or conflict), the entire group registration is rejected and no rows are inserted.
+</Note>
+
+  </Accordion>
+
+  <Accordion title="ConsultarAprendicesDisponibles — list apprentices not yet enrolled in an event">
+
+**Signature**
+
+```csharp
+public DataSet ConsultarAprendicesDisponibles(int idEvento, int idAprActual)
+```
+
+**Description**
+
+Returns apprentices who are not already enrolled in the given event, excluding the current apprentice (`idAprActual`). Used by `FormRegistroGrupo` to populate the list of apprentices available to add to a group.
+
+**Parameters**
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event for which to find available apprentices.
+</ParamField>
+
+<ParamField path="idAprActual" type="int" required>
+  ID of the apprentice initiating the group registration (excluded from results).
+</ParamField>
+
+**Return value**
+
+`DataSet` with a table named `"Disponibles"` containing `idApr`, `nombreApr`, and `emailApr`. Returns an empty `DataSet` on error.
+
+```csharp
+string query =
+    "SELECT a.idApr, a.nombreApr, a.emailApr " +
+    "FROM Aprendiz a " +
+    "WHERE a.idApr <> @idAprActual " +
+    "AND NOT EXISTS ( " +
+    "  SELECT 1 FROM Inscripciones i " +
+    "  WHERE i.idApr = a.idApr AND i.idEvento = @idEvento " +
+    ")";
+```
+
+  </Accordion>
+
+  <Accordion title="VerificarInscriptos — count enrollments for an event">
+
+**Signature**
+
+```csharp
+public int VerificarInscriptos(int idEvento)
+```
+
+**Description**
+
+Returns the number of `Inscripciones` rows for a given event. Called by `EliminarEvento` to decide whether to prompt the administrator before deletion.
+
+**Parameters**
+
+<ParamField path="idEvento" type="int" required>
+  ID of the event to count enrollments for.
+</ParamField>
+
+**Return value**
+
+`int` — the count of enrollments. Returns `0` on error.
+
+```csharp
+string verificarInscripciones =
+    "SELECT COUNT(1) FROM Inscripciones WHERE idEvento = @idEvento";
+```
+
+  </Accordion>
+
+</AccordionGroup>
+
+## See also
+
+- [Conexion class](/reference/conexion) — the connection helper used by all methods above
+- [Forms reference](/reference/forms) — the UI forms that call these methods
+- [Troubleshooting](/reference/troubleshooting) — common errors from database operations

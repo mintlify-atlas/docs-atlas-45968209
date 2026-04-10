@@ -1,0 +1,162 @@
+---
+title: "Conexion class: database connection management"
+description: "Internal SGES helper class that wraps SqlConnection. Provides Conectar() to open and Desconectar() to close the SQL Server connection used by Consultas."
+---
+
+The `Conexion` class is a thin wrapper around `SqlConnection` that centralises the connection string and provides two methods — `Conectar` and `Desconectar` — used throughout the data-access layer. Every method in `Consultas` obtains a connection through `Conectar()` and releases it in a `finally` block via `Desconectar()`.
+
+## Class declaration
+
+```csharp
+// SGES/SGES/Conexion.cs
+using System.Data.SqlClient;
+using System.Windows.Forms;
+
+namespace SGES
+{
+    internal class Conexion
+    {
+        SqlConnection con;
+
+        public SqlConnection Conectar() { ... }
+        public void Desconectar() { ... }
+    }
+}
+```
+
+`Conexion` is declared `internal`, so it is only visible within the `SGES` assembly. It is instantiated as a private readonly field in `Consultas`:
+
+```csharp
+private readonly Conexion cn = new Conexion();
+```
+
+## Methods
+
+### `SqlConnection Conectar()`
+
+Opens the `SqlConnection` using the hard-coded connection string and returns it. If the connection attempt throws an exception, a `MessageBox` is shown and the method returns the uninitialised (null) connection object.
+
+```csharp
+public SqlConnection Conectar()
+{
+    try
+    {
+        con = new SqlConnection(
+            "Data Source=.\\SQLEXPRESS01;Initial Catalog=SGES;Integrated Security=True");
+        con.Open();
+    }
+    catch (Exception e)
+    {
+        MessageBox.Show(e.Message);
+    }
+    return con; // may be null if Open() threw
+}
+```
+
+| Detail | Value |
+|---|---|
+| Return type | `SqlConnection` |
+| Connection string | `Data Source=.\SQLEXPRESS01;Initial Catalog=SGES;Integrated Security=True` |
+| On error | Shows `MessageBox`, returns `null` |
+
+<Warning>
+  Because `Conectar()` can return `null` when the connection fails, callers that do not check the return value before use will throw a `NullReferenceException`. Always verify that the database is reachable before starting the application.
+</Warning>
+
+### `void Desconectar()`
+
+Closes the current connection by calling `con.Close()`.
+
+```csharp
+public void Desconectar()
+{
+    con.Close();
+}
+```
+
+| Detail | Value |
+|---|---|
+| Return type | `void` |
+| Effect | Calls `SqlConnection.Close()` on the stored `con` field |
+
+<Note>
+  `Desconectar()` does not set `con` to `null` after closing. If `Conectar()` was never called, or if it returned without setting `con`, calling `Desconectar()` will throw a `NullReferenceException`.
+</Note>
+
+## Usage pattern in Consultas
+
+All `Consultas` methods follow the same pattern: open a connection with `cn.Conectar()`, pass it directly into `SqlCommand`, and call `cn.Desconectar()` in `finally`:
+
+```csharp
+public DataSet ConsultarEventos()
+{
+    DataSet ds = new DataSet();
+    try
+    {
+        using (SqlCommand consulta = new SqlCommand("SELECT * FROM Eventos", cn.Conectar()))
+        using (SqlDataAdapter da = new SqlDataAdapter(consulta))
+        {
+            da.Fill(ds, "Eventos");
+        }
+    }
+    catch (Exception ex)
+    {
+        MessageBox.Show(ex.Message);
+    }
+    finally
+    {
+        cn.Desconectar(); // always executed
+    }
+    return ds;
+}
+```
+
+## Full source
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Data;
+using System.Data.SqlClient;
+using System.Windows.Forms;
+
+namespace SGES
+{
+    internal class Conexion
+    {
+        SqlConnection con;  // Variable para la conexión a la base de datos
+
+        public SqlConnection Conectar()
+        {
+            try
+            {
+                // Cadena de conexión: Data Source indica el servidor/instancia,
+                // Initial Catalog la base de datos.
+                con = new SqlConnection(
+                    "Data Source=.\\SQLEXPRESS01;Initial Catalog=SGES;Integrated Security=True");
+                con.Open(); // Abrir la conexión
+            }
+            catch (Exception e)
+            {
+                // Mostrar cualquier error que ocurra al intentar conectar.
+                MessageBox.Show(e.Message);
+            }
+            return con; // Retornar la conexión (puede ser null si la apertura falló)
+        }
+
+        public void Desconectar()
+        {
+            con.Close(); // Cerrar la conexión si está abierta
+        }
+    }
+}
+```
+
+## See also
+
+- [Configuring the connection string](/reference/connection-string) — how to change the SQL Server instance or authentication method
+- [Consultas class](/reference/consultas) — all data-access methods that use `Conexion`
+- [Troubleshooting](/reference/troubleshooting) — common connection errors and fixes

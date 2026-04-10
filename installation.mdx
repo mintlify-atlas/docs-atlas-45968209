@@ -1,0 +1,105 @@
+---
+title: "Install SGES prerequisites and configure the project"
+description: "Install SQL Server Express, Visual Studio, and .NET Framework, then open the SGES solution and configure the database connection string."
+---
+
+SGES is a Windows Forms application backed by SQL Server. Before you can build or run it, you need to install the required software and configure the connection between the application and your database instance.
+
+<Note>
+  SGES runs on Windows only. Windows 10 or later is required.
+</Note>
+
+## System requirements
+
+| Requirement | Minimum version | Notes |
+|-------------|----------------|-------|
+| Windows | 10 | SGES uses WinForms APIs not available on other platforms |
+| SQL Server Express | 2019 | Instance must be named `SQLEXPRESS01` by default |
+| Visual Studio | 2019 | Must include the .NET Desktop Development workload |
+| .NET Framework | 4.7.2 | Included with the .NET Desktop Development workload |
+
+## Install SQL Server Express
+
+1. Download **SQL Server Express** from the [Microsoft download page](https://www.microsoft.com/en-us/sql-server/sql-server-downloads).
+2. Run the installer and select **Basic** installation.
+3. When prompted for the instance name, enter `SQLEXPRESS01`.
+
+<Tip>
+  If you already have SQL Server installed under a different instance name (such as `SQLEXPRESS` or `MSSQLSERVER`), you can keep that name and update the connection string in `Conexion.cs` to match. See [Configure the connection string](#configure-the-connection-string) below.
+</Tip>
+
+After installation, also install **SQL Server Management Studio (SSMS)** if you do not already have it — you will use it to run the database scripts.
+
+## Install Visual Studio
+
+1. Download **Visual Studio 2019 or later** from [visualstudio.microsoft.com](https://visualstudio.microsoft.com/).
+2. Run the installer and select the **.NET Desktop Development** workload.
+3. Complete the installation. This also installs .NET Framework 4.7.2 or later.
+
+## Open the solution
+
+1. Clone or download the SGES repository.
+2. Open Visual Studio.
+3. Select **File → Open → Project/Solution**.
+4. Navigate to the `SGES/` directory in the repository and open `SGES.sln`.
+5. Visual Studio loads the solution and restores any NuGet packages automatically.
+
+## Configure the connection string
+
+The database connection is defined in `Conexion.cs` at the root of the `SGES` project:
+
+```csharp
+// Conexion.cs
+SqlConnection con = new SqlConnection(
+    "Data Source=.\\SQLEXPRESS01;Initial Catalog=SGES;Integrated Security=True"
+);
+```
+
+The connection string uses three key settings:
+
+| Setting | Value | Description |
+|---------|-------|-------------|
+| `Data Source` | `.\SQLEXPRESS01` | The SQL Server instance on the local machine |
+| `Initial Catalog` | `SGES` | The database name created by `Schema.sql` |
+| `Integrated Security` | `True` | Uses Windows Authentication — no SQL username required |
+
+<Note>
+  `Integrated Security=True` means SGES connects to SQL Server using your current Windows user account. No SQL Server username or password is needed, but your Windows account must have access to the SGES database.
+</Note>
+
+If your SQL Server instance uses a different name, update the `Data Source` value:
+
+```text
+Data Source=.\YOUR_INSTANCE_NAME;Initial Catalog=SGES;Integrated Security=True
+```
+
+<Tip>
+  To find your SQL Server instance name, open SSMS and check the **Server name** field in the connection dialog, or look in **SQL Server Configuration Manager** under **SQL Server Services**.
+</Tip>
+
+## Set up the database
+
+After configuring the connection string, create the database by running the included SQL scripts.
+
+<Steps>
+  <Step title="Run Schema.sql">
+    Open SSMS, connect to your SQL Server instance, and execute `baseDatos/Schema.sql`. This creates the `SGES` database and all required tables.
+  </Step>
+  <Step title="Run Data.sql (optional)">
+    Execute `baseDatos/Data.sql` to insert sample administrators, apprentices, and events for development and testing.
+  </Step>
+</Steps>
+
+## Verify the installation
+
+1. Build the solution in Visual Studio with **Build → Build Solution** (`Ctrl+Shift+B`).
+2. Press **F5** to run the application.
+3. The login form should appear. Enter a valid user ID and password.
+
+If the application fails to connect to the database, check that:
+- SQL Server Express is running (open **Services** in Windows and look for `SQL Server (SQLEXPRESS01)`).
+- The instance name in `Conexion.cs` matches your installed instance.
+- The SGES database was created by running `Schema.sql`.
+- Your Windows account has access to the SGES database.
+
+For further troubleshooting, see the [troubleshooting reference](/reference/troubleshooting).

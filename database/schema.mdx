@@ -1,0 +1,227 @@
+---
+title: "SGES database schema and table relationships"
+description: "Reference for all seven tables in the SGES SQL Server database, including column definitions, data types, constraints, and foreign key relationships."
+---
+
+The SGES database is a SQL Server database named `SGES`. It contains seven tables that together model users, training programs, events, and apprentice registrations at SENA's Centro para la Industria Petroquímica.
+
+## Table overview
+
+| Table | Purpose |
+|---|---|
+| `Usuario` | Administrator accounts that manage events |
+| `Eventos` | Events created and owned by administrators |
+| `Programas` | SENA training programs |
+| `Fichas` | Training cohorts linked to a program |
+| `Aprendiz` | Apprentice records linked to a ficha |
+| `Grupos` | Optional groups for organizing registrations |
+| `Inscripciones` | Registrations linking an apprentice to an event |
+
+## Tables
+
+### Usuario
+
+Stores administrator accounts. Only users with `tipoUser = 'Administrador'` can create and manage events.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `idUser` | `int` | Primary key, not null |
+| `nombreUser` | `varchar(50)` | Not null |
+| `emailUser` | `varchar(50)` | Not null |
+| `contraseñaUser` | `varchar(8)` | Not null |
+| `tipoUser` | `varchar(20)` | Not null |
+
+### Eventos
+
+Stores events. Each event is owned by one administrator and must have a valid time range.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `idEvento` | `int` | Primary key, not null |
+| `nombreEvento` | `varchar(50)` | Not null |
+| `tipoEvento` | `varchar(50)` | Not null |
+| `diaEvento` | `date` | Not null — date portion only |
+| `fechaHoraInicio` | `datetime2(0)` | Not null |
+| `fechaHoraFin` | `datetime2(0)` | Not null |
+| `idUser` | `int` | Foreign key → `Usuario.idUser`, not null |
+
+<Note>
+  A check constraint `CK_Eventos_Fechas` enforces that `fechaHoraFin > fechaHoraInicio`. Inserting or updating an event with an end time that is not after the start time will fail.
+</Note>
+
+### Programas
+
+Stores SENA training programs. Each program has a duration (in months) and an education level.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `codigoProg` | `int` | Primary key, not null |
+| `nombreProg` | `varchar(30)` | Not null |
+| `fechaIniProg` | `date` | Not null |
+| `duracionProg` | `int` | Not null — duration in months |
+| `nivelProg` | `varchar(15)` | Not null |
+
+### Fichas
+
+Stores training cohorts (fichas). Each ficha belongs to one program and has a start and end date.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `codigoFic` | `int` | Primary key, not null |
+| `fechaIniFic` | `date` | Not null |
+| `fechaFinFic` | `date` | Not null |
+| `codigoProg` | `int` | Foreign key → `Programas.codigoProg`, not null |
+
+### Aprendiz
+
+Stores apprentice records. Each apprentice is assigned to a ficha. The table also stores login credentials (`nombreUser`, `emailUser`, `contraseñaUser`, `tipoUser`) inline.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `idApr` | `int` | Primary key, not null |
+| `nombreApr` | `varchar(50)` | Not null |
+| `edadApr` | `int` | Not null |
+| `emailApr` | `varchar(50)` | Not null |
+| `contactoApr` | `numeric` | Not null |
+| `nombreUser` | `varchar(50)` | Not null |
+| `emailUser` | `varchar(50)` | Not null |
+| `contraseñaUser` | `varchar(8)` | Not null |
+| `tipoUser` | `varchar(20)` | Not null |
+| `generoApr` | `char(1)` | Not null — `'M'` or `'F'` |
+| `codigoFic` | `int` | Foreign key → `Fichas.codigoFic`, not null |
+
+### Grupos
+
+Stores groups that can be attached to a registration. Groups are optional in practice — see the note on `Inscripciones` below.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `idGrupo` | `int` | Primary key, not null |
+| `nombreGrupo` | `varchar(20)` | Not null |
+
+### Inscripciones
+
+Records an apprentice's registration for an event. `idGrupo` was originally required but is modified to `NULL` by `Data.sql` to allow registrations without a group assignment.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `idInscrip` | `int` | Primary key, not null |
+| `fechaInscrip` | `date` | Not null |
+| `modalidadInscrip` | `varchar(10)` | Not null |
+| `idApr` | `int` | Foreign key → `Aprendiz.idApr`, not null |
+| `idEvento` | `int` | Foreign key → `Eventos.idEvento`, not null |
+| `idGrupo` | `int` | Foreign key → `Grupos.idGrupo`, **nullable** |
+
+<Note>
+  `Schema.sql` defines `idGrupo` as `NOT NULL`. `Data.sql` runs `ALTER TABLE Inscripciones ALTER COLUMN idGrupo INT NULL` immediately after inserting sample data, making group assignment optional. The foreign key constraint to `Grupos` remains in place.
+</Note>
+
+## Relationships
+
+```
+Usuario ──────────────────── Eventos
+(idUser)                     (idUser FK)
+
+Programas ────────────────── Fichas
+(codigoProg)                 (codigoProg FK)
+
+Fichas ───────────────────── Aprendiz
+(codigoFic)                  (codigoFic FK)
+
+Aprendiz ─────────────────┐
+Eventos  ─────────────────┼─ Inscripciones
+Grupos   ─────────────────┘  (idApr FK, idEvento FK, idGrupo FK nullable)
+```
+
+| Relationship | Type |
+|---|---|
+| `Eventos.idUser` → `Usuario.idUser` | Many-to-one |
+| `Fichas.codigoProg` → `Programas.codigoProg` | Many-to-one |
+| `Aprendiz.codigoFic` → `Fichas.codigoFic` | Many-to-one |
+| `Inscripciones.idApr` → `Aprendiz.idApr` | Many-to-one |
+| `Inscripciones.idEvento` → `Eventos.idEvento` | Many-to-one |
+| `Inscripciones.idGrupo` → `Grupos.idGrupo` | Many-to-one (optional) |
+
+## Full schema
+
+```sql
+CREATE DATABASE SGES;
+go
+
+-- Drop tables if they exist to avoid errors on re-run.
+IF OBJECT_ID('dbo.Inscripciones', 'U') IS NOT NULL DROP TABLE dbo.Inscripciones;
+IF OBJECT_ID('dbo.Aprendiz', 'U') IS NOT NULL DROP TABLE dbo.Aprendiz;
+IF OBJECT_ID('dbo.Eventos', 'U') IS NOT NULL DROP TABLE dbo.Eventos;
+IF OBJECT_ID('dbo.Fichas', 'U') IS NOT NULL DROP TABLE dbo.Fichas;
+IF OBJECT_ID('dbo.Grupos', 'U') IS NOT NULL DROP TABLE dbo.Grupos;
+IF OBJECT_ID('dbo.Programas', 'U') IS NOT NULL DROP TABLE dbo.Programas;
+IF OBJECT_ID('dbo.Usuario', 'U') IS NOT NULL DROP TABLE dbo.Usuario;
+
+CREATE TABLE Usuario(
+    idUser int NOT NULL PRIMARY KEY,
+    nombreUser varchar(50) NOT NULL,
+    emailUser varchar(50) not null,
+    contraseñaUser varchar(8) NOT NULL,
+    tipoUser varchar(20) not null
+);
+
+CREATE TABLE Eventos (
+    idEvento INT NOT NULL PRIMARY KEY,
+    nombreEvento VARCHAR(50) NOT NULL,
+    tipoEvento VARCHAR(50) NOT NULL,
+    diaEvento DATE NOT NULL,
+    fechaHoraInicio DATETIME2(0) NOT NULL,
+    fechaHoraFin   DATETIME2(0) NOT NULL,
+    idUser INT NOT NULL,
+    CONSTRAINT FK_Eventos_Usuario FOREIGN KEY (idUser) REFERENCES Usuario(idUser),
+    CONSTRAINT CK_Eventos_Fechas CHECK (fechaHoraFin > fechaHoraInicio)
+);
+
+CREATE TABLE Programas(
+    codigoProg int NOT NULL PRIMARY KEY,
+    nombreProg varchar(30) NOT NULL,
+    fechaIniProg date NOT NULL,
+    duracionProg int NOT NULL,
+    nivelProg varchar(15) NOT NULL
+);
+
+CREATE TABLE Fichas(
+    codigoFic int NOT NULL PRIMARY KEY,
+    fechaIniFic date NOT NULL,
+    fechaFinFic date NOT NULL,
+    codigoProg int NOT NULL,
+    FOREIGN KEY (codigoProg) REFERENCES Programas(codigoProg)
+);
+
+CREATE TABLE Aprendiz(
+    idApr int NOT NULL PRIMARY KEY,
+    nombreApr varchar(50) NOT NULL,
+    edadApr int NOT NULL,
+    emailApr varchar(50) not null,
+    contactoApr numeric not null,
+    nombreUser varchar(50) not null,
+    emailUser varchar(50) not null,
+    contraseñaUser varchar(8) not null,
+    tipoUser varchar(20) not null,
+    generoApr char(1) NOT NULL,
+    codigoFic int NOT NULL,
+    FOREIGN KEY (codigoFic) REFERENCES Fichas(codigoFic)
+);
+
+CREATE TABLE Grupos(
+    idGrupo int NOT NULL PRIMARY KEY,
+    nombreGrupo varchar(20) NOT NULL
+);
+
+CREATE TABLE Inscripciones(
+    idInscrip int NOT NULL PRIMARY KEY,
+    fechaInscrip DATE NOT NULL,
+    modalidadInscrip varchar(10) NOT NULL,
+    idApr int NOT NULL,
+    idEvento int NOT NULL,
+    idGrupo int NOT NULL,
+    FOREIGN KEY (idApr) REFERENCES Aprendiz(idApr),
+    FOREIGN KEY (idEvento) REFERENCES Eventos(idEvento),
+    FOREIGN KEY (idGrupo) REFERENCES Grupos(idGrupo)
+);
+```

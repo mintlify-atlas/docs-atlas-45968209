@@ -1,0 +1,95 @@
+{
+  "projectType": "saas",
+  "projectName": "SGES — Sistema Gestor de Eventos SENA",
+  "projectDescription": "A Windows Forms desktop application for managing academic, cultural, and sports events at SENA's Centro para la Industria Petroquímica, with role-based access for administrators and apprentices.",
+  "theme": "almond",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/events",
+              "features/inscriptions",
+              "features/group-registration"
+            ]
+          },
+          {
+            "group": "User Roles",
+            "pages": [
+              "roles/administrator",
+              "roles/apprentice"
+            ]
+          },
+          {
+            "group": "Database",
+            "pages": [
+              "database/schema",
+              "database/setup",
+              "database/sample-data"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Application Modules",
+            "pages": [
+              "reference/conexion",
+              "reference/consultas",
+              "reference/forms"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "reference/connection-string",
+              "reference/troubleshooting"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Role-based authentication (Administrator and Apprentice)",
+    "Full CRUD event management (create, read, update, delete)",
+    "Individual event registration for apprentices",
+    "Group event registration with automatic group creation",
+    "Schedule conflict detection to prevent double-bookings",
+    "Registered apprentices report per event",
+    "Account recovery via ID and email verification",
+    "SQL Server integration with parameterized queries"
+  ],
+  "publicApiSurface": [
+    "Consultas.Iniciar_sesion(int idUser, string contraseñaUser, FormLogin login)",
+    "Consultas.ConsultarEventos()",
+    "Consultas.InsertarEvento(int idEvent, string nombreEvent, string tipoEvent, DateTime fechaHoraInicio, DateTime fechaHoraFin, int idUser)",
+    "Consultas.ActualizarEvento(int idEvento, string nombreEvento, string tipoEvento, DateTime fechaHoraInicio, DateTime fechaHoraFin)",
+    "Consultas.EliminarEvento(int idEvento)",
+    "Consultas.RegistrarInscripcion(int idApr, int idEvento, string modalidad, int? idGrupo)",
+    "Consultas.RegistrarInscripcionGrupo(List<int> idsAprendices, int idEvento, string modalidad)",
+    "Consultas.ConsultarAprendicesRegistrados(int idEvento)",
+    "Consultas.ConsultarAprendicesDisponibles(int idEvento, int idAprActual)",
+    "Consultas.TieneConflicto(int idApr, int idEvento)",
+    "Consultas.VerificarUsuario(int idUser, string emailUser)",
+    "Consultas.ActualizarContraseña(int idUser, string newPassword)",
+    "Conexion.Conectar()",
+    "Conexion.Desconectar()"
+  ]
+}

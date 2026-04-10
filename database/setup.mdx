@@ -1,0 +1,107 @@
+---
+title: "Setting up the SGES SQL Server database"
+description: "Step-by-step instructions for creating the SGES database on SQL Server Express using SSMS, including schema creation and optional sample data."
+---
+
+The SGES application connects to a local SQL Server Express instance. Follow these steps to create the database, run the schema script, and optionally load sample data for development.
+
+## Prerequisites
+
+Before you start, make sure you have the following installed and available:
+
+- **SQL Server Express** with instance name `SQLEXPRESS01`
+- **SQL Server Management Studio (SSMS)**
+- The repository cloned locally — scripts are in the `baseDatos/` folder
+
+<Tip>
+  You can verify your SQL Server instance name by opening the SQL Server Configuration Manager and checking the service name under **SQL Server Services**.
+</Tip>
+
+## Setup steps
+
+<Steps>
+  <Step title="Connect to your SQL Server instance">
+    Open SSMS. In the **Connect to Server** dialog, enter the following:
+
+    | Field | Value |
+    |---|---|
+    | Server type | Database Engine |
+    | Server name | `.\SQLEXPRESS01` |
+    | Authentication | Windows Authentication |
+
+    Click **Connect**.
+  </Step>
+
+  <Step title="Run Schema.sql to create the database and tables">
+    1. In SSMS, open `baseDatos/Schema.sql` via **File → Open → File**.
+    2. Click **Execute** (or press `F5`).
+
+    The script creates the `SGES` database and all seven tables. It first drops any existing tables to allow safe re-runs.
+
+    ```sql
+    CREATE DATABASE SGES;
+    ```
+
+    <Note>
+      The script drops tables in dependency order before recreating them. Running it on an existing database is safe, but all existing data will be deleted.
+    </Note>
+  </Step>
+
+  <Step title="Optionally run Data.sql to load sample data">
+    If you want to work with pre-populated data during development:
+
+    1. Open `baseDatos/Data.sql` in SSMS.
+    2. Make sure the `SGES` database is selected in the database dropdown.
+    3. Click **Execute**.
+
+    <Warning>
+      `Data.sql` contains plaintext passwords for sample accounts. These are for development only — do not use this data in a production environment. See [Sample data](/database/sample-data) for the full list of credentials.
+    </Warning>
+
+    `Data.sql` also runs the following statement to make group assignment optional on the `Inscripciones` table:
+
+    ```sql
+    ALTER TABLE Inscripciones
+    ALTER COLUMN idGrupo INT NULL;
+    ```
+
+    Run `Schema.sql` before `Data.sql`. The data script depends on the tables existing.
+  </Step>
+
+  <Step title="Verify the tables were created">
+    Run the following query against the `SGES` database to confirm all seven tables are present:
+
+    ```sql
+    SELECT TABLE_NAME
+    FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_CATALOG = 'SGES';
+    ```
+
+    You should see seven rows:
+
+    ```
+    TABLE_NAME
+    ----------
+    Usuario
+    Eventos
+    Programas
+    Fichas
+    Aprendiz
+    Grupos
+    Inscripciones
+    ```
+  </Step>
+</Steps>
+
+## Script execution order
+
+Always run the scripts in this order:
+
+1. **`Schema.sql`** — creates the database and tables
+2. **`Data.sql`** (optional) — inserts sample records and modifies `idGrupo` to allow `NULL`
+
+Running `Data.sql` before `Schema.sql` will fail because the tables do not exist yet.
+
+## Connection string
+
+Once the database is set up, the application connects using a connection string that targets `.\SQLEXPRESS01` and the `SGES` catalog. See [Connection string reference](/reference/connection-string) for details on how the app reads and configures this value.

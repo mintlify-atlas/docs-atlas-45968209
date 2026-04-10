@@ -1,0 +1,122 @@
+---
+title: "Sample data for SGES development and testing"
+description: "Overview of the sample records included in Data.sql, including programs, administrators, fichas, events, and apprentice login credentials."
+---
+
+`Data.sql` populates the SGES database with a small set of realistic records for development and testing. It covers all major entity types so you can exercise the full application without creating data manually.
+
+<Warning>
+  The passwords in `Data.sql` are plaintext and intended for local development only. Never use this data in a production environment. Replace all credentials before deploying.
+</Warning>
+
+## What's included
+
+| Table | Records |
+|---|---|
+| `Programas` | 3 training programs |
+| `Usuario` | 3 administrator accounts |
+| `Fichas` | 3 training cohorts |
+| `Eventos` | 3 sample events |
+| `Aprendiz` | 6 apprentices with login credentials |
+
+## Training programs (Programas)
+
+| `codigoProg` | `nombreProg` | `nivelProg` | Duration |
+|---|---|---|---|
+| 101 | Análisis de Datos | Tecnólogo | 24 months |
+| 102 | Desarrollo de Software | Técnico | 18 months |
+| 103 | Ciberseguridad | Especialización | 12 months |
+
+## Administrator accounts (Usuario)
+
+| `idUser` | `nombreUser` | `emailUser` | `contraseñaUser` |
+|---|---|---|---|
+| 1 | Carlos Ruiz | carlosruiz@gmail.com | `Admin12*` |
+| 2 | Ana Martínez | anamartines@gmail.com | `Pass789#` |
+| 3 | Luis Peña | luispeña@gmail.com | `Sena2024` |
+
+## Fichas
+
+| `codigoFic` | `fechaIniFic` | `fechaFinFic` | `codigoProg` |
+|---|---|---|---|
+| 26701 | 2024-01-20 | 2026-01-20 | 101 |
+| 26702 | 2024-02-05 | 2025-08-05 | 102 |
+| 26703 | 2024-03-15 | 2025-03-15 | 103 |
+
+## Sample events (Eventos)
+
+| `idEvento` | `nombreEvento` | `tipoEvento` | `diaEvento` | `idUser` |
+|---|---|---|---|---|
+| 501 | Conferencia Tech | Educativo | 2024-05-10 | 1 |
+| 502 | Hackathon SENA | Competencia | 2024-06-15 | 2 |
+| 503 | Feria de Empleo | Laboral | 2024-07-20 | 1 |
+
+## Apprentice accounts (Aprendiz)
+
+| `idApr` | `nombreApr` | `emailApr` | `contraseñaUser` | `generoApr` | `codigoFic` |
+|---|---|---|---|---|---|
+| 1 | Carlos Ramirez | carlosr@gmail.com | `pass123` | M | 26701 |
+| 2 | Laura Gomez | laurag@gmail.com | `clave456` | F | 26702 |
+| 3 | Andres Torres | andrest@gmail.com | `abc789` | M | 26703 |
+| 4 | Sofia Martinez | sofijd@gmail.com | `xyz123` | F | 26701 |
+| 5 | Diego Fernandez | diegdx@outlook.com | `pass789` | M | 26702 |
+| 6 | Valentina Lopez | vale2d9@outlook.com | `clave321` | F | 26703 |
+
+## ALTER TABLE for optional group assignment
+
+`Data.sql` also modifies `Inscripciones.idGrupo` from `NOT NULL` to nullable. This allows registrations to exist without being assigned to a group, which reflects how the application is used in practice.
+
+```sql
+ALTER TABLE Inscripciones
+ALTER COLUMN idGrupo INT NULL;
+```
+
+The foreign key constraint to `Grupos` remains in place. When `idGrupo` is not `NULL`, it must reference a valid row in `Grupos`.
+
+<Note>
+  The script then sets all existing `idGrupo` values to `NULL` and deletes all rows from `Grupos`. This is expected behavior — groups are not required for registrations in the sample dataset.
+</Note>
+
+## Full Data.sql
+
+```sql
+-- Insertar en Programa
+INSERT INTO Programas VALUES (101, 'Análisis de Datos', '2024-01-15', 24, 'Tecnólogo');
+INSERT INTO Programas VALUES (102, 'Desarrollo de Software', '2024-02-01', 18, 'Técnico');
+INSERT INTO Programas VALUES (103, 'Ciberseguridad', '2024-03-10', 12, 'Especialización');
+
+-- Insertar en Administrador
+INSERT INTO Usuario VALUES (1, 'Carlos Ruiz', 'carlosruiz@gmail.com', 'Admin12*', 'Administrador');
+INSERT INTO Usuario VALUES (2, 'Ana Martínez', 'anamartines@gmail.com', 'Pass789#', 'Administrador');
+INSERT INTO Usuario VALUES (3, 'Luis Peña', 'luispeña@gmail.com', 'Sena2024', 'Administrador');
+
+-- Insertar en Ficha (Depende de Programa)
+INSERT INTO Fichas VALUES (26701, '2024-01-20', '2026-01-20', 101);
+INSERT INTO Fichas VALUES (26702, '2024-02-05', '2025-08-05', 102);
+INSERT INTO Fichas VALUES (26703, '2024-03-15', '2025-03-15', 103);
+
+-- Inserciones de ejemplo
+INSERT INTO Eventos (idEvento, nombreEvento, tipoEvento, diaEvento, fechaHoraInicio, fechaHoraFin, idUser)
+VALUES
+(501, 'Conferencia Tech', 'Educativo',  '2024-05-10', '09:00:00', '10:00:00', 1),
+(502, 'Hackathon SENA',   'Competencia','2024-06-15', '08:00:00', '20:00:00', 2),
+(503, 'Feria de Empleo',  'Laboral',    '2024-07-20', '10:00:00', '13:00:00', 1);
+
+-- Aprendices
+INSERT INTO Aprendiz VALUES
+(1, 'Carlos Ramirez',   20, 'carlosr@gmail.com',      3001234567, 'Carlos Ramirez',   'carlosr@gmail.com',      'pass123',  'Aprendiz', 'M', 26701),
+(2, 'Laura Gomez',      22, 'laurag@gmail.com',        3019876543, 'Laura Gomez',      'laurag@gmail.com',        'clave456', 'Aprendiz', 'F', 26702),
+(3, 'Andres Torres',    19, 'andrest@gmail.com',       3024567890, 'Andres Torres',    'andrest@gmail.com',       'abc789',   'Aprendiz', 'M', 26703),
+(4, 'Sofia Martinez',   21, 'sofijd@gmail.com',        3031234567, 'Sofia Martinez',   'sofijd@gmail.com',        'xyz123',   'Aprendiz', 'F', 26701),
+(5, 'Diego Fernandez',  23, 'diegdx@outlook.com',      3049876543, 'Diego Fernandez',  'diegdx@outlook.com',      'pass789',  'Aprendiz', 'M', 26702),
+(6, 'Valentina Lopez',  20, 'vale2d9@outlook.com',     3054567890, 'Valentina Lopez',  'vale2d9@outlook.com',     'clave321', 'Aprendiz', 'F', 26703);
+
+-- Hacer idGrupo opcional en Inscripciones (no elimina FK, solo permite NULL)
+ALTER TABLE Inscripciones
+ALTER COLUMN idGrupo INT NULL;
+
+UPDATE Inscripciones
+SET idGrupo = NULL;
+
+DELETE FROM Grupos;
+```

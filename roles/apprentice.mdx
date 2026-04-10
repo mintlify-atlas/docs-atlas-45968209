@@ -1,0 +1,117 @@
+---
+title: "Apprentice role and event registration in SGES"
+description: "Apprentices can browse available events and register individually or as a group, with conflict and duplicate checks enforced automatically."
+---
+
+Apprentices are SENA learners who use SGES to browse events and sign up for them. Each apprentice account is stored in the `Aprendiz` table with `tipoUser = 'Aprendiz'`. An apprentice is linked to a `Ficha` (training group), which in turn belongs to a `Programa` (training program).
+
+## Apprentice profile fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `idApr` | `int` | Primary key, used for login and registration |
+| `nombreApr` | `varchar(50)` | Full name |
+| `edadApr` | `int` | Age |
+| `emailApr` | `varchar(50)` | Email address, used for account recovery |
+| `contactoApr` | `numeric` | Phone number |
+| `generoApr` | `char(1)` | Gender (`M` or `F`) |
+| `codigoFic` | `int` | Foreign key to `Fichas` (training group) |
+
+## Logging in as an apprentice
+
+The login form accepts a numeric ID and a password. After the `Usuario` table is checked for administrators, the application queries the `Aprendiz` table:
+
+```sql
+SELECT idApr, tipoUser
+FROM Aprendiz
+WHERE idApr = @idUser AND contraseñaUser = @contraseñaUser
+```
+
+If the returned `tipoUser` is `'Aprendiz'`, the application opens `FormAprendiz` with the apprentice's `idApr` and hides the login window.
+
+### Sample apprentice accounts
+
+| ID | Name | Password |
+|----|------|----------|
+| 1 | Carlos Ramirez | pass123 |
+| 2 | Laura Gomez | clave456 |
+| 3 | Andres Torres | abc789 |
+
+<Note>
+Passwords in the seed data are stored as plain text. In production, passwords should be hashed before being saved to the database.
+</Note>
+
+## Account recovery
+
+If an apprentice forgets their password, they can click the recovery link on the login screen. This opens `FormRecuperarCuenta`, which verifies the apprentice's identity using their ID and registered email address:
+
+```sql
+SELECT 1 FROM Aprendiz WHERE idApr = @id AND emailApr = @emailUser
+```
+
+Once verified, the apprentice can set a new password. The update runs against the `Aprendiz` table using the same `idApr`.
+
+## Apprentice dashboard
+
+After login, `FormAprendiz` loads and calls `ConsultarEventos()`, binding the full event list to a `DataGridView`. The apprentice sees all events currently in the system regardless of date.
+
+## What apprentices can do
+
+<Steps>
+  <Step title="Browse events">
+    The event grid loads automatically on form open. Each row shows the event's ID, name, type, start time, and end time. No action is required to refresh; the grid is populated once at load time.
+  </Step>
+  <Step title="Register individually">
+    Select an event row and click **Register me**. The application runs two validation checks before inserting the inscription:
+
+    1. **Duplicate check** — queries `Inscripciones` to confirm the apprentice is not already enrolled in the selected event.
+    2. **Schedule conflict check** — queries existing inscriptions to ensure the new event's time window does not overlap with any other event the apprentice is already enrolled in.
+
+    If both checks pass and the apprentice confirms the dialog, a new row is inserted into `Inscripciones` inside a database transaction. After a successful registration, the **Register me** button is disabled to prevent duplicate clicks in the same session.
+
+    <Tip>
+      The registration uses a transaction with rollback on failure, so a partial write is not possible.
+    </Tip>
+  </Step>
+  <Step title="Register as a group">
+    Select an event row and click **Register as group**. This opens `FormRegistroGrupo`, passing the selected event's ID and the current apprentice's ID. Inside that form, the apprentice selects other apprentices to include. The same duplicate and conflict validations run for every member before any inscription is written.
+
+    A single `Grupos` record is created to link all members, and one `Inscripciones` row is inserted per apprentice within a single transaction.
+  </Step>
+  <Step title="Log out">
+    Click **Back**. A confirmation dialog appears. Confirming closes `FormAprendiz` and opens a new `FormLogin` window.
+  </Step>
+</Steps>
+
+## Registration validation details
+
+Both individual and group registration share the same two-step validation logic, implemented in `Consultas.cs`:
+
+```csharp
+// 1. Duplicate check
+SELECT COUNT(1) FROM Inscripciones
+WHERE idApr = @idApr AND idEvento = @idEvento
+
+// 2. Schedule conflict check
+SELECT COUNT(1) FROM Inscripciones i
+JOIN Eventos e ON i.idEvento = e.idEvento
+WHERE i.idApr = @idApr AND e.idEvento <> @idEvento
+AND NOT (e.fechaHoraFin <= @inicioNuevo OR e.fechaHoraInicio >= @finNuevo)
+```
+
+If either check returns a positive result, the registration is blocked and the apprentice sees an explanatory message.
+
+<Warning>
+  For group registration, if any single member fails either check, the entire group registration is cancelled. No inscriptions are written for any member of the group.
+</Warning>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Inscriptions" icon="user-check" href="/features/inscriptions">
+    Learn how individual inscriptions are stored, validated, and linked to events.
+  </Card>
+  <Card title="Group registration" icon="users" href="/features/group-registration">
+    Understand how group registrations work and how the Grupos table is used.
+  </Card>
+</CardGroup>

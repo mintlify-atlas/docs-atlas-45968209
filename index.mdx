@@ -1,97 +1,57 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "SGES: Event and enrollment management for SENA"
+description: "SGES is a Windows desktop app for managing events at SENA. Administrators create events; apprentices browse and register individually or as a group."
 ---
 
-## Setting up
+SGES (Sistema Gestor de Eventos SENA) is a Windows Forms desktop application built for the Centro para la Industria Petroquímica. It provides a role-based event management system where administrators have full control over event creation and management, while apprentices can browse available events and register individually or as a group.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Set up SGES and log in for the first time in a few steps.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Install prerequisites — SQL Server, Visual Studio, and SGES itself.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Administrator Guide" icon="shield" href="/roles/administrator">
+    Create, edit, and manage events. View registered apprentices.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Apprentice Guide" icon="user" href="/roles/apprentice">
+    Browse events, register individually, or sign up as a group.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How SGES works
 
-Everything you need to create world-class documentation.
+SGES uses a two-role model. When you log in, the system checks your credentials against the `Usuario` (administrator) or `Aprendiz` (apprentice) table and routes you to the appropriate dashboard automatically.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Set up the database">
+    Run `Schema.sql` in SQL Server Management Studio to create the SGES database and all tables. Optionally seed sample data with `Data.sql`.
+  </Step>
+  <Step title="Configure the connection">
+    Open the project in Visual Studio and update the connection string in `Conexion.cs` to point to your SQL Server instance.
+  </Step>
+  <Step title="Build and launch">
+    Build the solution (`SGES.sln`) and run the application. The login screen appears automatically.
+  </Step>
+  <Step title="Log in">
+    Enter your numeric user ID and password. Administrators are taken to the event management dashboard; apprentices see the available events list.
+  </Step>
+</Steps>
 
-## Need inspiration?
+## Key features
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Event management" icon="calendar" href="/features/events">
+    Full CRUD operations for academic, cultural, and sports events with date and time validation.
+  </Card>
+  <Card title="Individual registration" icon="user-check" href="/features/inscriptions">
+    Apprentices register for events with automatic duplicate and schedule conflict checks.
+  </Card>
+  <Card title="Group registration" icon="users" href="/features/group-registration">
+    Form groups with other apprentices. All members are validated and enrolled atomically.
+  </Card>
+  <Card title="Database schema" icon="database" href="/database/schema">
+    Seven normalized tables covering users, events, apprentices, groups, and enrollments.
+  </Card>
+</CardGroup>

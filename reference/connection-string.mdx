@@ -1,0 +1,124 @@
+---
+title: "Configuring the SQL Server connection string"
+description: "Explains the default SGES connection string, what each part means, how to change it, and alternative formats for different SQL Server setups."
+---
+
+SGES connects to SQL Server using a single hard-coded connection string inside the `Conectar()` method of the `Conexion` class. If your SQL Server instance name, database name, or authentication method differs from the defaults, you need to update this string before running the application.
+
+## Default connection string
+
+```
+Data Source=.\SQLEXPRESS01;Initial Catalog=SGES;Integrated Security=True
+```
+
+### Parts explained
+
+| Part | Value | Meaning |
+|---|---|---|
+| `Data Source` | `.\SQLEXPRESS01` | The SQL Server instance to connect to. `.\` means the local machine; `SQLEXPRESS01` is the named instance. |
+| `Initial Catalog` | `SGES` | The database name to use after connecting. |
+| `Integrated Security` | `True` | Use Windows Authentication. No username or password is sent; the Windows account running the application is used instead. |
+
+## Where to change it
+
+Open `SGES/SGES/Conexion.cs` and edit the string literal inside `Conectar()`:
+
+```csharp
+// SGES/SGES/Conexion.cs
+
+public SqlConnection Conectar()
+{
+    try
+    {
+        con = new SqlConnection(
+            "Data Source=.\\SQLEXPRESS01;Initial Catalog=SGES;Integrated Security=True"); // <-- edit here
+        con.Open();
+    }
+    catch (Exception e)
+    {
+        MessageBox.Show(e.Message);
+    }
+    return con;
+}
+```
+
+<Tip>
+  After changing the connection string, rebuild the project in Visual Studio (`Build > Rebuild Solution`) so the updated string is compiled into the executable.
+</Tip>
+
+## Alternative connection strings
+
+<AccordionGroup>
+
+  <Accordion title="Different SQL Server Express instance name">
+
+If your instance is named `SQLEXPRESS` instead of `SQLEXPRESS01`:
+
+```
+Data Source=.\SQLEXPRESS;Initial Catalog=SGES;Integrated Security=True
+```
+
+To find your actual instance name, open **SQL Server Configuration Manager** and look under **SQL Server Services**, or run:
+
+```sql
+SELECT @@SERVERNAME
+```
+
+in SQL Server Management Studio (SSMS).
+
+  </Accordion>
+
+  <Accordion title="SQL Server Authentication (username and password)">
+
+If Windows Authentication is not available, use SQL Authentication by replacing `Integrated Security=True` with a `User ID` and `Password`:
+
+```
+Data Source=.\SQLEXPRESS01;Initial Catalog=SGES;User ID=sa;Password=yourpassword
+```
+
+<Warning>
+  Storing credentials in plain text inside source code is not recommended for production use. Consider reading them from an environment variable or a configuration file that is not committed to version control.
+</Warning>
+
+  </Accordion>
+
+  <Accordion title="Remote SQL Server">
+
+If the database is hosted on a separate server, replace `.\SQLEXPRESS01` with the server's hostname or IP address:
+
+```
+Data Source=myserver.domain.com;Initial Catalog=SGES;Integrated Security=True
+```
+
+Or with SQL Authentication on a remote server:
+
+```
+Data Source=myserver.domain.com;Initial Catalog=SGES;User ID=sges_user;Password=yourpassword
+```
+
+Make sure TCP/IP connections are enabled in SQL Server Configuration Manager on the remote server and that port 1433 is open.
+
+  </Accordion>
+
+  <Accordion title="Full SQL Server (non-Express) on the local machine">
+
+If you are using a default (unnamed) SQL Server instance rather than a named Express instance:
+
+```
+Data Source=.;Initial Catalog=SGES;Integrated Security=True
+```
+
+Or using `localhost`:
+
+```
+Data Source=localhost;Initial Catalog=SGES;Integrated Security=True
+```
+
+  </Accordion>
+
+</AccordionGroup>
+
+## See also
+
+- [Conexion class](/reference/conexion) — full source and method reference for the connection wrapper
+- [Troubleshooting](/reference/troubleshooting) — errors caused by incorrect connection strings
